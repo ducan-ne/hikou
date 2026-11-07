@@ -445,9 +445,11 @@ For instance, you might want to select text above the current prompt with your m
 Flyline offers three mouse modes:
 - `disabled`: Never capture mouse events
 - `simple`: Mouse capture is on by default; toggled when Escape is pressed
-- `smart` (default): Mouse capture is on by default with automatic management: disabled on scroll or when the user clicks above the viewport, re-enabled on any keypress or when focus is regained. You can also toggle it manually with Escape
+- `smart` (default): Mouse capture is on by default with automatic management: disabled on scroll or when the user clicks above the viewport, re-enabled on any keypress or when focus is regained. Press Escape to release the mouse so you can select text in the terminal; more Escape presses keep it released, and any other key takes it back
 
 I'd recommend [setting up a mouse mode widget](#mouse-mode-widget) to know when mouse capture is enabled.
+
+**Prompt directory:** click a directory in the prompt to `cd` to it. Right-click a directory to copy its full path to the clipboard (OSC 52). With the keyboard, press `Left` at the start of the line to select a directory, then `Ctrl+C` to copy its path or `Enter` to `cd` to it.
 
 # Tab completion improvements
 Flyline extends Bash's tab completion feature in many ways.
@@ -534,11 +536,15 @@ flyline suggestions --git-ref-mtime [true|false]
 ```
 
 ### Automatic completion synthesis (flycomp)
-If a command lacks a completion script, flyline can invoke [flycomp](https://github.com/HalFrgrd/flycomp) to dynamically synthesize one by parsing its `--help` outputs and man pages. You type the command name, press Tab, then flyline will prompt you to run flycomp to generate the completion spec:
+If a command lacks a completion script, flyline reads its `--help` instead, on demand. When you type `tool sub `, flyline runs `tool --help` and `tool sub --help` (only the subcommands you type, not the whole tree), parses them with flycomp (`crates/flycomp`), and suggests subcommands, flags and flag values with their descriptions. When the parent help already lists the flags of a subcommand, flyline uses them and does not run that subcommand.
+
+The help runs in a sandbox when the system has one (bubblewrap on Linux, `sandbox-exec` on macOS: no network, no file writes). The results are cached in `~/.cache/flyline/help` (`~/Library/Caches/flyline/help` on macOS) and are read again when the binary changes. The cached help of the command you type is also the context for Cursor Tab suggestions.
+
+To generate a full completion script for a command instead, press `Shift+Tab`, which runs [flycomp](https://github.com/HalFrgrd/flycomp) for all subcommands:
 
 [![Automatic completion synthesis demo](https://github.com/HalFrgrd/flyline/releases/download/assets/demo_flycomp.gif)](https://github.com/HalFrgrd/evp)
 
-Flycomp settings are configurable with `flyline suggestions flycomp ...`.
+Flycomp settings are configurable with `flyline suggestions flycomp ...`. `--enabled false` or `--blacklist <commands>` also turn off the help completions.
 
 ### `LS_COLORS` styling
 Flyline styles your filename tab completion results according to `$LS_COLORS`:

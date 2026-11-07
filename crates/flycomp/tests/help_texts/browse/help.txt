@@ -1,0 +1,59 @@
+SETUP
+  install [--opencode <path>]    Install browse: choose agents for the browse MCP server, check which browsers
+                                 have the extension and pair it (when none does, say to add it from the Chrome
+                                 Web Store, open its page, and wait for it)
+    --remote                     For a browser on another computer: open the relay to other computers and print
+                                 its address and a one-time pairing code instead of pairing a browser here
+    --no-open                    Print the steps without opening anything
+    --no-wait                    Don't wait for the extension to be added or connect
+    --wait-seconds <seconds>     How long to wait for a connection (default 180 in a terminal, 90 otherwise)
+    -a, --agent <names...>       Configure named agents (repeatable); '*' or --all-agents selects every supported agent
+    -y, --yes                    Skip the picker; use the calling agent or detected agents
+  extension                      Show where to get the extension (the unpacked folder of a checkout or a dev
+                                 install, or the store page)
+  pair [--wait-seconds <seconds>] Start the relay, print a one-time code (valid 10 minutes) and wait for the
+                                 browser that redeems it (default 180 seconds)
+    --list                       Show paired browsers: id, name, profile, when paired and last seen
+    --revoke <browser>           Unpair a browser (its id, name or profile) and disconnect it;
+                                 `--revoke legacy` retires the shared code of earlier versions
+  set hostname <address>         Where the relay listens: 127.0.0.1 (this computer, the default) or 0.0.0.0
+                                 (browsers on other computers can connect too, after pairing)
+  update [--check]               Update now: rerun whatever installed browse (the install script for a binary
+                                 install, npm install -g for an npm one); --check only says whether there's an
+                                 update. A git clone pulls the newer commits and runs setup again.
+  uninstall [--yes]              Remove everything install set up (--yes skips confirming that stored
+                                 secret profiles are deleted)
+
+browse keeps its files in $XDG_CONFIG_HOME/browse, $XDG_DATA_HOME/browse, $XDG_STATE_HOME/browse and
+$XDG_CACHE_HOME/browse (defaults under ~/.config, ~/.local/share, ~/.local/state and ~/.cache), and the
+executable in ~/.local/bin (or $XDG_BIN_HOME).
+
+DESCRIPTION
+  Control the user's existing browser through the browse extension
+
+USAGE
+  browse <subcommand> [flags]
+
+GLOBAL FLAGS
+  --help, -h                                                          Show help information
+  --version, -v                                                       Show version information
+  --wizard                                                            Start wizard mode for a command
+  --completions <bash|zsh|fish|sh>                                    Print shell completion script (choices: bash, zsh, fish, sh)
+  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)
+
+SUBCOMMANDS
+  serve              Start the local browse relay
+  relay              Manage the local relay lifecycle
+  execute            Execute Playwright code against the attached browser
+  session            Manage browse sessions
+  tabs               Manage the tabs agents open
+  settings           Read or change the user's settings (the extension's options page). Security switches are environment-only
+  status             Show relay, extension, and target status
+  network            Capture authenticated network exchanges for direct client derivation
+  secrets            Site secrets agents can type without seeing them, and captured credential profiles
+  recording          Record an attached tab to WebM or MP4
+  flight-recorder    Keep and save a rolling buffer of recent browser video
+  journal            Show what agents did in a browse session
+  doctor             Diagnose the local browse install and runtime
+  skill              Print the browse agent skill text
+  mcp                Run the browse MCP server over stdio

@@ -122,7 +122,9 @@ pub enum KeyEventAction {
     RunTabCompletion,
     #[strum(message = "Forcibly run flycomp completion synthesis for the current command")]
     RunFlycomp,
-    #[strum(message = "Toggle mouse state (Simple and Smart modes)")]
+    #[strum(
+        message = "Release the mouse so the terminal can select text. Smart mode: release only (any other key takes it back). Simple mode: toggle"
+    )]
     ToggleMouse,
     #[strum(message = "Send EOF to Bash if ignoreeof is non-zero")]
     Exit,
@@ -236,6 +238,10 @@ pub enum KeyEventAction {
     PromptDirMoveRight,
     #[strum(message = "Replace the buffer with `cd <selected path>` and exit prompt CWD edit mode")]
     PromptDirAcceptEntry,
+    #[strum(
+        message = "Copy the selected directory path to the clipboard and exit prompt CWD edit mode"
+    )]
+    PromptDirCopyPath,
     #[strum(message = "Move selection to the leftmost directory segment in the prompt")]
     PromptDirMoveToStart,
     #[strum(message = "Move selection to the rightmost (current) directory segment in the prompt")]
@@ -617,15 +623,13 @@ impl KeyEventAction {
             },
             KeyEventAction::RunTabCompletion => app.start_tab_complete(false, None),
             KeyEventAction::RunFlycomp => app.force_start_flycomp(),
-            KeyEventAction::ToggleMouse => {
-                if matches!(
-                    crate::settings().mouse_mode,
-                    MouseMode::Simple | MouseMode::Smart
-                ) {
-                    log::info!("Toggling mouse state due to toggle_mouse action");
-                    app.toggle_mouse_state();
-                }
-            }
+            KeyEventAction::ToggleMouse => match crate::settings().mouse_mode {
+                // Smart mode takes the mouse back on the next other key, so Escape
+                // only releases it. Pressing Escape again must not take it back.
+                MouseMode::Smart => app.release_mouse(),
+                MouseMode::Simple => app.toggle_mouse_state(),
+                MouseMode::Disabled => {}
+            },
             KeyEventAction::Exit => {
                 // We shouldn't check bash_symbols::ignoreeof here.
                 // Bash handles this itself.
@@ -1014,6 +1018,11 @@ impl KeyEventAction {
                     app.content_mode = ContentMode::Normal;
                     app.on_possible_buffer_change();
                     app.try_submit_current_buffer();
+                }
+            }
+            KeyEventAction::PromptDirCopyPath => {
+                if let ContentMode::PromptDirSelect(index) = app.content_mode {
+                    app.copy_cwd_path(index);
                 }
             }
             KeyEventAction::PromptDirMoveToStart => {
@@ -2194,6 +2203,16 @@ pub static DEFAULT_BINDINGS: LazyLock<Vec<Binding>> = LazyLock::new(|| {
             &[KC::Escape.into()],
             ContextVar::RightClickMenuOpen.into(),
             &[KeyEventAction::DismissRightClickMenu],
+        ),
+        // --- PromptDirSelection copy (before the other Ctrl+C bindings) ---
+        Binding::new(
+            &[
+                M::CONTROL + KC::Char('c').into(),
+                M::META + KC::Char('c').into(),
+                M::SUPER + KC::Char('c').into(),
+            ],
+            ContextVar::PromptDirSelection.into(),
+            &[KeyEventAction::PromptDirCopyPath],
         ),
         // --- TabCompletionAskForFlycomp bindings ---
         Binding::new(

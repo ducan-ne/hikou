@@ -39,6 +39,7 @@ pub mod content {
 }
 pub use flycontent::palette;
 mod cursor;
+mod cursor_tab;
 pub mod git;
 mod globbing;
 pub mod grammar;
@@ -51,6 +52,7 @@ mod mouse_state;
 pub mod path;
 mod prompt_manager;
 mod settings;
+mod suggestion_icon;
 pub(crate) use settings::settings;
 pub mod shell;
 mod shell_integration;

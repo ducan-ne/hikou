@@ -10,6 +10,8 @@ This document provides a simplified developer guide for [flyline](.), a Bash plu
 - **[src/shell/bash/symbols.rs](src/shell/bash/symbols.rs)**: C-compatible definitions of GNU Bash internal types, structures, and global variables.
 - **[src/prompt_manager.rs](src/prompt_manager.rs)**: Asynchronous shell prompt widgets, PS1 configurations, and terminal animations.
 - **[crates/flybuffer](crates/flybuffer)**: Text state management, cursor movements, and undo/redo stacks.
+- **[crates/flycomp](crates/flycomp)**: Vendored `--help` and man page parser (from HalFrgrd/flycomp). Help texts for its tests live in `crates/flycomp/tests/help_texts/`.
+- **[src/completions/help_comp.rs](src/completions/help_comp.rs)**: Lazy completions from `--help` for commands without a compspec, cached per subcommand path. Also gives the help context for Cursor Tab.
 
 ## Useful Commands
 ```bash

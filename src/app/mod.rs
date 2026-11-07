@@ -40,6 +40,7 @@ use crate::app::actions::KeyEventAction;
 use crate::app::formatted_buffer::{FormattedBuffer, format_agent_buffer, format_buffer};
 use crate::content::{Contents, Coord, SpanTag, Tag, TaggedLine, TaggedSpan};
 use crate::cursor::{Cursor, CursorBackend};
+use crate::cursor_tab::{self, CursorTab};
 use crate::dparser::{AnnotatedToken, ToInclusiveRange};
 use crate::grammar::TokenKind;
 use crate::history::{HistoryEntry, HistoryEntryFormatted, HistoryManager};
@@ -85,6 +86,9 @@ pub static GLOBAL_EVENT_READER: LazyLock<termina::EventReader> = LazyLock::new(|
 /// After this duration of inactivity the frame rate drops to `idle_frame_rate` and the
 /// cursor is rendered in the unfocused (dim, non-animated) state.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long a flash message stays below the command line.
+const FLASH_DURATION: Duration = Duration::from_secs(2);
 
 fn restore_terminal(write: &mut impl std::io::Write) {
     let reset = |code| Csi::Mode(DecMode::ResetDecPrivateMode(DecPrivateMode::Code(code)));
@@ -333,7 +337,6 @@ pub(crate) enum ContentMode {
         word_under_cursor: String,
         selection: FlycompPromptSelection,
         dump_path: String,
-        forced: bool,
     },
     TabCompletionRunningFlycomp {
         command_word: String,
@@ -366,6 +369,8 @@ pub(crate) struct App<'a> {
     /// Buffer contents at the time the user last dismissed the inline suggestion.
     /// While the buffer equals this value the suggestion is suppressed.
     pub(super) dismissed_inline_suggestion_buffer: Option<String>,
+    /// Cursor Tab fallback for the inline suggestion.
+    pub(super) cursor_tab: CursorTab,
     /// Word-under-cursor at the time the user dismissed tab completion with Escape.
     /// While the new word-under-cursor equals this value, auto-suggest is suppressed.
     pub(super) dismissed_tab_completion_wuc: Option<String>,
@@ -374,6 +379,9 @@ pub(crate) struct App<'a> {
     pub(super) content_mode: ContentMode,
     pub(super) last_contents: Option<DrawnContent>,
     pub(super) tooltip: Option<String>,
+    /// A short note shown below the command line for [`FLASH_DURATION`], e.g.
+    /// "Copied /path".
+    pub(super) flash_message: Option<(String, std::time::Instant)>,
     /// Terminal row (absolute) where the inline viewport starts; used by smart mouse mode.
     /// Timestamp of the last draw operation.
     pub(super) last_draw_time: std::time::Instant,
@@ -526,11 +534,13 @@ impl<'a> App<'a> {
             buffer_before_history_navigation: None,
             inline_history_suggestion: None,
             dismissed_inline_suggestion_buffer: None,
+            cursor_tab: CursorTab::default(),
             dismissed_tab_completion_wuc: None,
             dismissed_agent_mode_buffer: None,
             content_mode: ContentMode::Normal,
             last_contents: None,
             tooltip: None,
+            flash_message: None,
             last_draw_time: std::time::Instant::now(),
             needs_screen_cleared: false,
             needs_full_redraw: false,
@@ -826,6 +836,17 @@ impl<'a> App<'a> {
                 redraw = true;
             }
             if self.poll_tab_completion(0) {
+                redraw = true;
+            }
+            if self.poll_cursor_tab() {
+                redraw = true;
+            }
+            if self
+                .flash_message
+                .as_ref()
+                .is_some_and(|(_, at)| at.elapsed() >= FLASH_DURATION)
+            {
+                self.flash_message = None;
                 redraw = true;
             }
             if self.poll_flycomp() {
@@ -1236,14 +1257,30 @@ impl<'a> App<'a> {
         exit_state
     }
 
-    fn toggle_mouse_state(&mut self) {
-        mouse_state(|m| m.toggle());
-        if mouse_state(|m| m.is_disabled()) {
-            mouse_state(|m| {
-                m.last_mouse_over_cell_semantic = None;
-                m.last_mouse_over_cell_direct = None;
-            });
+    pub(crate) fn toggle_mouse_state(&mut self) {
+        if mouse_state(|m| m.is_enabled()) {
+            self.release_mouse();
+        } else {
+            mouse_state(|m| m.enable());
         }
+    }
+
+    /// Whether the last key released the mouse and it is still released.
+    pub(crate) fn mouse_released_by_key(&self) -> bool {
+        self.last_key
+            .as_ref()
+            .is_some_and(|k| k.actions.contains(&KeyEventAction::ToggleMouse))
+            && mouse_state(|m| m.is_disabled())
+    }
+
+    /// Stop mouse capture so the terminal can select text.
+    pub(crate) fn release_mouse(&mut self) {
+        log::info!("Releasing mouse capture for terminal text selection");
+        mouse_state(|m| {
+            m.disable();
+            m.last_mouse_over_cell_semantic = None;
+            m.last_mouse_over_cell_direct = None;
+        });
     }
 
     /// Execute a closure with the terminal restored to cooked (normal) mode,
@@ -1562,6 +1599,25 @@ impl<'a> App<'a> {
                     }
                 }
             }
+        }
+    }
+
+    /// Whether the flash message is still shown.
+    pub(crate) fn flash_text(&self) -> Option<&str> {
+        self.flash_message
+            .as_ref()
+            .filter(|(_, at)| at.elapsed() < FLASH_DURATION)
+            .map(|(text, _)| text.as_str())
+    }
+
+    /// Copies the path of prompt directory segment `index` (0 = the current
+    /// directory) to the clipboard, and says so in the tooltip.
+    pub(crate) fn copy_cwd_path(&mut self, index: usize) {
+        self.content_mode = ContentMode::Normal;
+        if let Some(path) = self.prompt_manager.cwd_path_for_index(index)
+            && self.copy_to_clipboard(path.as_bytes())
+        {
+            self.flash_message = Some((format!("Copied {path}"), std::time::Instant::now()));
         }
     }
 
@@ -2065,6 +2121,72 @@ impl<'a> App<'a> {
             .map(|cmd| (cmd.clone(), buf.to_string()))
     }
 
+    /// Whether the Cursor Tab fallback may suggest for the current buffer.
+    fn cursor_tab_applies(&self) -> bool {
+        let buf = self.buffer.buffer();
+        crate::settings().cursor_suggest
+            && self.mode.is_running()
+            && matches!(
+                self.content_mode,
+                ContentMode::Normal
+                    | ContentMode::TabCompletion(_)
+                    | ContentMode::TabCompletionWaiting { .. }
+            )
+            && !buf.trim().is_empty()
+            && self.dismissed_inline_suggestion_buffer.is_none()
+            && self.buffer.cursor_byte_pos() == buf.len()
+            && self.buffer_starts_with_agent_command_prefix().is_none()
+    }
+
+    /// The Cursor Tab suggestion for the current buffer. Schedules a request when
+    /// there is none yet.
+    fn cursor_tab_suggestion(&mut self) -> Option<String> {
+        if !self.cursor_tab_applies() {
+            self.cursor_tab.cancel();
+            return None;
+        }
+        let buf = self.buffer.buffer();
+        let suggestion = self.cursor_tab.suggestion_for(buf);
+        if suggestion.is_none() {
+            self.cursor_tab.schedule(buf);
+        }
+        suggestion
+    }
+
+    /// Starts a due Cursor Tab request and takes its answer. Returns `true` when
+    /// the inline suggestion changed.
+    fn poll_cursor_tab(&mut self) -> bool {
+        if let Some(buffer) = self.cursor_tab.due_buffer().map(str::to_string) {
+            let history = cursor_tab::history_context(
+                self.long_lived
+                    .history_manager
+                    .entries()
+                    .iter()
+                    .map(|e| e.command.as_str()),
+            );
+            let help = crate::completions::help_comp::cached_help(
+                self.get_completion_context().context.as_ref(),
+            );
+            self.cursor_tab.start(cursor_tab::RequestContext {
+                cwd: shell::backend().cwd(),
+                help,
+                history,
+                buffer,
+            });
+        }
+        if !self.cursor_tab.poll()
+            || self.inline_history_suggestion.is_some()
+            || !self.cursor_tab_applies()
+        {
+            return false;
+        }
+        self.inline_history_suggestion = self
+            .cursor_tab
+            .suggestion_for(self.buffer.buffer())
+            .map(|s| (None, s));
+        self.inline_history_suggestion.is_some()
+    }
+
     fn buffer_starts_with_agent_command_prefix(
         &self,
     ) -> Option<(&settings::AgentModeCommand, &str)> {
@@ -2518,6 +2640,10 @@ impl<'a> App<'a> {
                 }
             })
         })();
+
+        if self.inline_history_suggestion.is_none() {
+            self.inline_history_suggestion = self.cursor_tab_suggestion().map(|s| (None, s));
+        }
 
         self.formatted_buffer_cache = if matches!(
             self.content_mode,

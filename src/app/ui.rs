@@ -469,8 +469,14 @@ impl App<'_> {
                     && crate::settings().mouse_mode != crate::settings::MouseMode::Disabled
                 {
                     let red = Style::default().fg(Color::Red).slow_blink();
+                    let text = match crate::settings().mouse_mode {
+                        crate::settings::MouseMode::Simple => {
+                            "Press Escape to re-enable mouse mode."
+                        }
+                        _ => "Press any key except Escape to re-enable mouse mode.",
+                    };
                     let escape_hint = TaggedLine::from(vec![TaggedSpan::new(
-                        Span::styled("Press Escape to re-enable mouse mode.", red),
+                        Span::styled(text, red),
                         Tag::Tutorial,
                     )]);
                     for tagged_span in &escape_hint.spans {
@@ -893,6 +899,38 @@ impl App<'_> {
                 });
         }
 
+        if self.mode.is_running()
+            && let Some(text) = self.flash_text()
+        {
+            content.newline();
+            content.write_tagged_line(
+                &TaggedLine::from_line(
+                    Line::from(text.to_string())
+                        .style(crate::settings().colour_palette.tutorial_hint()),
+                    Tag::Normal,
+                ),
+                false,
+            );
+        }
+
+        if self.mode.is_running() && self.mouse_released_by_key() {
+            let resume = match crate::settings().mouse_mode {
+                crate::settings::MouseMode::Simple => "press Escape",
+                _ => "press any key except Escape",
+            };
+            content.newline();
+            content.write_tagged_line(
+                &TaggedLine::from_line(
+                    Line::from(format!(
+                        "Mouse released: drag to select text, then copy. To give the mouse back to flyline, {resume}."
+                    ))
+                    .style(crate::settings().colour_palette.tutorial_hint()),
+                    Tag::Normal,
+                ),
+                false,
+            );
+        }
+
         let rows_before = content.cursor_position().row;
         let rows_left_before_end_of_screen: u16 = terminal_height.saturating_sub(rows_before + 1);
 
@@ -1004,7 +1042,6 @@ impl App<'_> {
                 command_word,
                 selection,
                 dump_path,
-                forced,
                 ..
             } if self.mode.is_running() => {
                 content.newline();
@@ -1042,14 +1079,8 @@ impl App<'_> {
                         .add_modifier(Modifier::UNDERLINED)
                 };
 
-                let prefix_msg = if *forced {
-                    "Run ".to_string()
-                } else {
-                    format!("No completion script found for '{}'. Run ", command_word)
-                };
-
                 content.write_tagged_span(&TaggedSpan::new(
-                    Span::styled(prefix_msg, crate::settings().colour_palette.normal_text()),
+                    Span::styled("Run ", crate::settings().colour_palette.normal_text()),
                     Tag::Normal,
                 ));
 
@@ -1678,6 +1709,7 @@ impl App<'_> {
                 grid_width,
                 &settings.colour_palette,
                 None,
+                settings.suggestion_icons,
             );
 
             let num_rows = grid.first().map_or(0, |col| col.items.len());
@@ -1786,7 +1818,17 @@ impl App<'_> {
 
         let num_rows_visible = max_inner_height.min(active_suggestions.filtered_suggestions_len());
 
-        let items = active_suggestions.into_list(num_rows_visible, &settings.colour_palette);
+        let items = active_suggestions.into_list(
+            num_rows_visible,
+            &settings.colour_palette,
+            settings.suggestion_icons,
+        );
+        let icon_width = if settings.suggestion_icons {
+            crate::suggestion_icon::ICON_WIDTH
+        } else {
+            0
+        };
+        let selected_style = settings.colour_palette.suggestion_selected();
         let num_rows_visible = items.len();
         if num_rows_visible == 0 {
             return;
@@ -1842,7 +1884,7 @@ impl App<'_> {
         let max_box_width = (term_width * 40 / 100).max(70).min(term_width);
 
         // let max_item_width = active_suggestions.max_filtered_width();
-        let max_item_width = active_suggestions.max_width();
+        let max_item_width = active_suggestions.max_width() + icon_width;
 
         let box_width = (max_item_width + 2).clamp(min_box_width, max_box_width);
         let inner_width = box_width.saturating_sub(2).max(1);
@@ -1857,7 +1899,9 @@ impl App<'_> {
                     cursor_byte_pos,
                 )
             })
-            .unwrap_or(0);
+            .unwrap_or(0)
+            // Keep the suggestion text, not its icon, under the word being completed.
+            .saturating_sub(icon_width);
         let popup_anchor_col = popup_anchor_col.min(term_width.saturating_sub(1));
         let max_x = term_width.saturating_sub(box_width);
         let x = popup_anchor_col.min(max_x) as u16;
@@ -1949,19 +1993,22 @@ impl App<'_> {
 
                     // Retroactive style/fill pass for the single row
                     let suggestion_width = main_text_width;
-                    for col_idx in (x as usize + 1)..(x as usize + 1 + inner_width) {
-                        let cell = &mut content.buf[current_y as usize][col_idx];
+                    let row_cells = &mut content.buf[current_y as usize]
+                        [(x as usize + 1)..(x as usize + 1 + inner_width)];
+                    for (relative_col, cell) in row_cells.iter_mut().enumerate() {
                         if cell.cell.symbol().is_empty() {
                             cell.cell.set_symbol(" ");
                         }
                         cell.tag = tag;
-                        let relative_col = col_idx - (x as usize + 1);
                         if relative_col < suggestion_width {
-                            cell.cell
-                                .set_style(Palette::convert_to_highlighted(cell.cell.style()));
+                            cell.cell.set_style(cell.cell.style().patch(selected_style));
                         } else {
-                            cell.cell
-                                .set_style(settings.colour_palette.secondary_text());
+                            cell.cell.set_style(
+                                settings
+                                    .colour_palette
+                                    .secondary_text()
+                                    .patch(selected_style),
+                            );
                         }
                     }
 
@@ -1998,10 +2045,11 @@ impl App<'_> {
                     // Retroactive style/fill pass for the selected item rows to make sure they are highlighted properly
                     let mut in_description = false;
                     for row_idx in item_start_row..=item_end_row {
-                        for col_idx in (x as usize + 1)..(x as usize + 1 + inner_width) {
-                            let cell = &mut content.buf[row_idx as usize][col_idx];
+                        for cell in &mut content.buf[row_idx as usize]
+                            [(x as usize + 1)..(x as usize + 1 + inner_width)]
+                        {
                             if !cell.cell.symbol().is_empty()
-                                && !cell.cell.style().add_modifier.contains(Modifier::REVERSED)
+                                && cell.cell.style().bg != selected_style.bg
                             {
                                 in_description = true;
                             }
@@ -2010,11 +2058,14 @@ impl App<'_> {
                             }
                             cell.tag = tag;
                             if in_description {
-                                cell.cell
-                                    .set_style(settings.colour_palette.secondary_text());
+                                cell.cell.set_style(
+                                    settings
+                                        .colour_palette
+                                        .secondary_text()
+                                        .patch(selected_style),
+                                );
                             } else {
-                                cell.cell
-                                    .set_style(Palette::convert_to_highlighted(cell.cell.style()));
+                                cell.cell.set_style(cell.cell.style().patch(selected_style));
                             }
                         }
                     }
@@ -2037,9 +2088,12 @@ impl App<'_> {
                         };
 
                         let ellipsis_style = if in_description {
-                            settings.colour_palette.secondary_text()
+                            settings
+                                .colour_palette
+                                .secondary_text()
+                                .patch(selected_style)
                         } else {
-                            Palette::convert_to_highlighted(Style::default())
+                            selected_style
                         };
                         content.overwrite_with_char(last_row, last_col, "…", ellipsis_style, tag);
                     }
@@ -2580,7 +2634,6 @@ mod tests {
             comp_type: crate::tab_completion_context::CompType::FirstWord,
             nosort: false,
             compspec_was_useful: Some(true),
-            should_run_flycomp: false,
         };
 
         let mut active = ActiveSuggestions::new(
@@ -2667,7 +2720,6 @@ mod tests {
             comp_type: crate::tab_completion_context::CompType::FirstWord,
             nosort: false,
             compspec_was_useful: Some(true),
-            should_run_flycomp: false,
         };
 
         let mut active = ActiveSuggestions::new(
@@ -2741,7 +2793,6 @@ mod tests {
             comp_type: crate::tab_completion_context::CompType::FirstWord,
             nosort: false,
             compspec_was_useful: Some(true),
-            should_run_flycomp: false,
         };
 
         let mut active = ActiveSuggestions::new(
@@ -2836,7 +2887,6 @@ mod tests {
             comp_type: crate::tab_completion_context::CompType::FirstWord,
             nosort: false,
             compspec_was_useful: Some(true),
-            should_run_flycomp: false,
         };
 
         let mut active = ActiveSuggestions::new(
@@ -2915,7 +2965,6 @@ mod tests {
             comp_type: crate::tab_completion_context::CompType::FirstWord,
             nosort: false,
             compspec_was_useful: Some(true),
-            should_run_flycomp: false,
         };
 
         let mut active = ActiveSuggestions::new(
@@ -3011,7 +3060,6 @@ mod tests {
             comp_type: crate::tab_completion_context::CompType::FirstWord,
             nosort: false,
             compspec_was_useful: Some(true),
-            should_run_flycomp: false,
         };
 
         let mut active = ActiveSuggestions::new(

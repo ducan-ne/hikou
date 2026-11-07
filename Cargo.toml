@@ -2,6 +2,7 @@
 members = [
     "crates/flybuffer",
     "crates/flycontent",
+    "crates/flycomp",
 ]
 
 [workspace.dependencies]
@@ -50,6 +51,7 @@ crate-type = ["cdylib"]
 [dependencies]
 ansi-to-tui.workspace = true
 anyhow.workspace = true
+base64 = "0.22"
 chrono = "0.4"
 clap.workspace = true
 clap_complete.workspace = true
@@ -58,7 +60,7 @@ dirs = "6.0"
 duration-str = "0.21"
 easing-function.workspace = true
 flybuffer.workspace = true
-flycomp = { git = "https://github.com/HalFrgrd/flycomp.git", rev = "754be16d7a2130ad12b6d038d42a8933c92c103f" }
+flycomp = { path = "crates/flycomp" }
 flycontent.workspace = true
 itertools.workspace = true
 libc = "0.2"

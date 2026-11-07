@@ -211,7 +211,7 @@ pub enum MouseMode {
     Simple,
     /// Mouse capture is on by default with automatic management: disabled on scroll or when the
     /// user clicks above the viewport, re-enabled on any keypress or when focus is regained.
-    /// Also can manually toggle with Escape.
+    /// Escape releases the mouse for terminal text selection; any other key takes it back.
     #[default]
     Smart,
 }
@@ -300,6 +300,13 @@ pub struct Settings {
     pub auto_suggest: bool,
     /// Whether to show inline suggestions from auto tab completions.
     pub auto_suggest_inline: bool,
+    /// Whether to ask Cursor Tab for an inline suggestion when history and tab
+    /// completion give none.
+    #[serde(rename = "suggestions.cursor")]
+    pub cursor_suggest: bool,
+    /// Whether to show Nerd Font icons before completion suggestions.
+    #[serde(rename = "suggestions.icons")]
+    pub suggestion_icons: bool,
     /// Whether to show last modification timestamps for Git references (branches, tags, stashes).
     #[serde(rename = "suggestions.git_ref_mtime")]
     pub git_ref_mtime: bool,
@@ -405,6 +412,8 @@ impl Default for Settings {
             show_inline_history: true,
             auto_suggest: true,
             auto_suggest_inline: true,
+            cursor_suggest: false,
+            suggestion_icons: false,
             git_ref_mtime: true,
             flycomp: flycomp::FlycompSettings::default(),
             suggestion_sort_order: SuggestionSortOrder::default(),

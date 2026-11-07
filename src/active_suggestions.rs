@@ -193,6 +193,8 @@ pub struct SuggestionFormatted {
     /// Width of the current description frame (excluding the separator).
     pub(crate) description_frame_width: usize,
     pub(crate) base_style: Style,
+    /// Style patched over every cell of the selected row.
+    pub(crate) selected_style: Style,
 }
 
 impl SuggestionFormatted {
@@ -214,13 +216,22 @@ impl SuggestionFormatted {
         matching_indices: Vec<usize>,
         palette: &Palette,
         frame_index: usize,
+        icons: bool,
     ) -> Self {
         let base_style = suggestion.style.unwrap_or(palette.normal_text());
         let lines =
             highlight_matching_indices(palette, &suggestion.s, &matching_indices, base_style);
 
-        let main_spans: Vec<Span<'static>> = lines.into_iter().flat_map(|l| l.spans).collect();
-        let main_width = suggestion.s.width();
+        let mut main_spans: Vec<Span<'static>> = Vec::new();
+        let mut main_width = suggestion.s.width();
+        if icons {
+            main_spans.push(crate::suggestion_icon::icon_span(
+                &suggestion.s,
+                suggestion.sug_type,
+            ));
+            main_width += crate::suggestion_icon::ICON_WIDTH;
+        }
+        main_spans.extend(lines.into_iter().flat_map(|l| l.spans));
 
         // Compute the widest description frame to use for stable column sizing.
         let max_description_frame_width = suggestion.description.max_width();
@@ -253,6 +264,7 @@ impl SuggestionFormatted {
             description_style,
             description_frame_width,
             base_style,
+            selected_style: palette.suggestion_selected(),
         }
     }
 
@@ -312,13 +324,7 @@ impl SuggestionFormatted {
         if is_selected {
             spans = spans
                 .into_iter()
-                .map(|span| {
-                    let mut style = span.style;
-                    if style != self.base_style {
-                        style = style.add_modifier(Modifier::BOLD);
-                    }
-                    Span::styled(span.content, Palette::convert_to_highlighted(style))
-                })
+                .map(|span| Span::styled(span.content, span.style.patch(self.selected_style)))
                 .collect();
         }
 
@@ -330,15 +336,21 @@ impl SuggestionFormatted {
             0
         };
         let rendered_total = rendered_main_len + desc_total_render_width;
-        spans.push(Span::raw(
+        let row_style = if is_selected {
+            self.selected_style
+        } else {
+            Style::default()
+        };
+        spans.push(Span::styled(
             " ".repeat(col_width.saturating_sub(rendered_total)),
+            row_style,
         ));
 
-        let desc_style = self.description_style;
+        let desc_style = self.description_style.patch(row_style);
 
         // Append description if there is space for it.
         if desc_render_width > 0 {
-            spans.push(Span::raw(Self::DESCRIPTION_SEPARATOR));
+            spans.push(Span::styled(Self::DESCRIPTION_SEPARATOR, row_style));
             if desc_render_width < self.description_frame_width {
                 let text_width = desc_render_width.saturating_sub(1);
                 let truncated = take_prefix_of_spans(&self.description_frame, text_width);
@@ -366,10 +378,7 @@ impl SuggestionFormatted {
         let mut spans = self.spans.clone();
         if is_selected {
             for span in &mut spans {
-                if span.style != self.base_style {
-                    span.style = span.style.add_modifier(Modifier::BOLD);
-                }
-                span.style = Palette::convert_to_highlighted(span.style);
+                span.style = span.style.patch(self.selected_style);
             }
         }
         if !self.description_frame.is_empty() {
@@ -477,11 +486,11 @@ mod description_tests {
         );
         let palette = crate::palette::Palette::default();
 
-        let f0 = SuggestionFormatted::new(&sug, 0, 0, vec![], &palette, 0);
-        let f1 = SuggestionFormatted::new(&sug, 0, 0, vec![], &palette, 1);
-        let f2 = SuggestionFormatted::new(&sug, 0, 0, vec![], &palette, 2);
+        let f0 = SuggestionFormatted::new(&sug, 0, 0, vec![], &palette, 0, false);
+        let f1 = SuggestionFormatted::new(&sug, 0, 0, vec![], &palette, 1, false);
+        let f2 = SuggestionFormatted::new(&sug, 0, 0, vec![], &palette, 2, false);
         // Frame 3 wraps back to frame 0.
-        let f3 = SuggestionFormatted::new(&sug, 0, 0, vec![], &palette, 3);
+        let f3 = SuggestionFormatted::new(&sug, 0, 0, vec![], &palette, 3, false);
 
         assert_eq!(f0.description_frame, vec![Span::raw("a")]);
         assert_eq!(f1.description_frame, vec![Span::raw("b")]);
@@ -498,8 +507,8 @@ mod description_tests {
             ]),
         );
         let palette = crate::palette::Palette::default();
-        let fw0 = SuggestionFormatted::new(&sug, 0, 0, vec![], &palette, 0).display_width;
-        let fw1 = SuggestionFormatted::new(&sug, 0, 0, vec![], &palette, 1).display_width;
+        let fw0 = SuggestionFormatted::new(&sug, 0, 0, vec![], &palette, 0, false).display_width;
+        let fw1 = SuggestionFormatted::new(&sug, 0, 0, vec![], &palette, 1, false).display_width;
         // display_width must not change between frames.
         assert_eq!(fw0, fw1);
         // display_width = "abc".len() + separator(2) + max("short", "a much longer description").len()
@@ -511,7 +520,7 @@ mod description_tests {
     fn no_description_display_width_equals_text_width() {
         let sug = ProcessedSuggestion::new("hello", "", "");
         let palette = crate::palette::Palette::default();
-        let fw = SuggestionFormatted::new(&sug, 0, 0, vec![], &palette, 0).display_width;
+        let fw = SuggestionFormatted::new(&sug, 0, 0, vec![], &palette, 0, false).display_width;
         assert_eq!(fw, "hello".len());
     }
 
@@ -823,7 +832,6 @@ mod description_tests {
             comp_type: crate::tab_completion_context::CompType::FirstWord,
             nosort: false,
             compspec_was_useful: Some(true),
-            should_run_flycomp: false,
         };
         let mut active = ActiveSuggestions::new(
             builder,
@@ -835,7 +843,7 @@ mod description_tests {
         );
 
         // Grid width/rows logic, let's call into_list with max_rows = 2
-        let list1 = active.into_list(2, &palette);
+        let list1 = active.into_list(2, &palette, false);
         assert_eq!(list1.len(), 2);
         assert_eq!(
             list1[0]
@@ -856,7 +864,7 @@ mod description_tests {
 
         // Now change selected coordinate and test sliding window movement
         active.selected_coord = Some((0, 2)); // select index 2 ("sug3")
-        let list2 = active.into_list(2, &palette);
+        let list2 = active.into_list(2, &palette, false);
         assert_eq!(list2.len(), 2);
         assert_eq!(
             list2[0]
@@ -899,7 +907,6 @@ mod description_tests {
             comp_type: crate::tab_completion_context::CompType::FirstWord,
             nosort: false,
             compspec_was_useful: Some(true),
-            should_run_flycomp: false,
         };
         let mut active = ActiveSuggestions::new(
             builder,
@@ -910,12 +917,12 @@ mod description_tests {
             crate::settings::FuzzyMode::default(),
         );
 
-        let list1 = active.into_list(5, &palette);
+        let list1 = active.into_list(5, &palette, false);
         assert_eq!(list1.len(), 1);
         assert!(!list1[0].description_frame.is_empty());
 
         // Calling into_list again should re-evaluate the description frame
-        let list2 = active.into_list(5, &palette);
+        let list2 = active.into_list(5, &palette, false);
         assert_eq!(list2.len(), 1);
         assert!(!list2[0].description_frame.is_empty());
     }
@@ -935,7 +942,6 @@ mod description_tests {
             comp_type: crate::tab_completion_context::CompType::FirstWord,
             nosort: false,
             compspec_was_useful: Some(true),
-            should_run_flycomp: false,
         };
         let mut active = ActiveSuggestions::new(
             builder,
@@ -975,7 +981,6 @@ mod description_tests {
                 comp_type: crate::tab_completion_context::CompType::FirstWord,
                 nosort: false,
                 compspec_was_useful: Some(true),
-                should_run_flycomp: false,
             },
             SubString::new("c", "c").unwrap(),
             std::time::Duration::from_millis(0),
@@ -1009,7 +1014,6 @@ mod description_tests {
             comp_type: crate::tab_completion_context::CompType::FirstWord,
             nosort: false,
             compspec_was_useful: Some(true),
-            should_run_flycomp: false,
         };
 
         // mtime descending: c(200), then {a, b} (100), then d(0).
@@ -1051,7 +1055,6 @@ mod description_tests {
             comp_type: crate::tab_completion_context::CompType::FirstWord,
             nosort: false,
             compspec_was_useful: Some(true),
-            should_run_flycomp: false,
         };
 
         let active_alpha = ActiveSuggestions::new(
@@ -1090,7 +1093,6 @@ mod description_tests {
             comp_type: crate::tab_completion_context::CompType::FirstWord,
             nosort: true,
             compspec_was_useful: Some(true),
-            should_run_flycomp: false,
         };
 
         let mut active = ActiveSuggestions::new(
@@ -1150,7 +1152,6 @@ mod description_tests {
             comp_type: crate::tab_completion_context::CompType::FirstWord,
             nosort: false,
             compspec_was_useful: Some(true),
-            should_run_flycomp: false,
         };
         let active_boundary = ActiveSuggestions::new(
             builder_boundary,
@@ -1176,7 +1177,6 @@ mod description_tests {
             comp_type: crate::tab_completion_context::CompType::FirstWord,
             nosort: false,
             compspec_was_useful: Some(true),
-            should_run_flycomp: false,
         };
         let active_large = ActiveSuggestions::new(
             builder_large,
@@ -1256,7 +1256,6 @@ mod description_tests {
             comp_type: crate::tab_completion_context::CompType::FirstWord,
             nosort: false,
             compspec_was_useful: Some(true),
-            should_run_flycomp: false,
         };
 
         // Case 1: pattern "oo" - should only match RegularFile and Misc, but NOT Folder (as "oo" is not a prefix of "foobar").
@@ -1310,7 +1309,6 @@ mod description_tests {
             comp_type: crate::tab_completion_context::CompType::GlobExpansion,
             nosort: false,
             compspec_was_useful: Some(true),
-            should_run_flycomp: false,
         };
 
         // Pattern is "bar*.txt" - normally this would not prefix-match "bar1.txt"
@@ -1693,7 +1691,6 @@ pub struct ActiveSuggestionsBuilder {
     pub comp_type: tab_completion_context::CompType,
     pub nosort: bool,
     pub compspec_was_useful: Option<bool>,
-    pub should_run_flycomp: bool,
 }
 
 impl ActiveSuggestionsBuilder {
@@ -1709,7 +1706,6 @@ impl ActiveSuggestionsBuilder {
             comp_type: tab_completion_context::CompType::default(),
             nosort: false,
             compspec_was_useful: None,
-            should_run_flycomp: false,
         }
     }
 
@@ -1738,12 +1734,6 @@ impl ActiveSuggestionsBuilder {
 
     pub fn with_compspec_was_useful(mut self, compspec_was_useful: Option<bool>) -> Self {
         self.compspec_was_useful = compspec_was_useful;
-        self
-    }
-
-    #[allow(dead_code)]
-    pub fn with_should_run_flycomp(mut self, should_run_flycomp: bool) -> Self {
-        self.should_run_flycomp = should_run_flycomp;
         self
     }
 
@@ -2193,6 +2183,7 @@ impl ActiveSuggestions {
         max_width: usize,
         palette: &Palette,
         max_num_cols: Option<usize>,
+        icons: bool,
     ) -> Vec<ColumnInfo> {
         // Try to convert another chunk of unprocessed suggestions before
         // rendering so they become available in subsequent frames.
@@ -2250,6 +2241,7 @@ impl ActiveSuggestions {
                         fi.matching_indices.clone(),
                         palette,
                         frame_index,
+                        icons,
                     );
                     let is_selected_entry = selected_1d == Some(filtered_idx);
 
@@ -2340,7 +2332,12 @@ impl ActiveSuggestions {
     }
 
     #[expect(clippy::wrong_self_convention)]
-    pub fn into_list(&mut self, max_rows: usize, palette: &Palette) -> Vec<SuggestionFormatted> {
+    pub fn into_list(
+        &mut self,
+        max_rows: usize,
+        palette: &Palette,
+        icons: bool,
+    ) -> Vec<SuggestionFormatted> {
         let newly_processed = self.process_chunk();
         if !newly_processed.is_empty() {
             self.update_fuzzy_filtered();
@@ -2388,6 +2385,7 @@ impl ActiveSuggestions {
                     fi.matching_indices.clone(),
                     palette,
                     frame_index,
+                    icons,
                 );
                 self.formatted_cache[filtered_idx] = Some(formatted);
             }

@@ -635,6 +635,13 @@ enum Commands {
         /// Enable or disable background completions strictly for inline ghost text (no popup menu).
         #[arg(long = "auto-suggest-inline", default_missing_value = "true", num_args = 0..=1)]
         auto_suggest_inline: Option<bool>,
+        /// Enable or disable Cursor Tab inline suggestions when history and tab completion give none.
+        /// Uses the local Cursor login.
+        #[arg(long = "cursor-suggest", default_missing_value = "true", num_args = 0..=1)]
+        cursor_suggest: Option<bool>,
+        /// Enable or disable Nerd Font icons before completion suggestions. Needs a Nerd Font.
+        #[arg(long = "icons", default_missing_value = "true", num_args = 0..=1)]
+        icons: Option<bool>,
         /// Enable or disable showing modification times for Git references (branches, tags, stashes). Default is `true`.
         #[arg(
             long = "git-ref-mtime",
@@ -1613,6 +1620,8 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                     subcommand,
                     auto_suggest,
                     auto_suggest_inline,
+                    cursor_suggest,
+                    icons,
                     git_ref_mtime,
                     use_flycomp,
                     sort_order,
@@ -1644,6 +1653,14 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                     if let Some(enabled) = auto_suggest_inline {
                         log::info!("Auto tab-completion inline suggestions set to {}", enabled);
                         settings.auto_suggest_inline = enabled;
+                    }
+                    if let Some(enabled) = cursor_suggest {
+                        log::info!("Cursor Tab inline suggestions set to {}", enabled);
+                        settings.cursor_suggest = enabled;
+                    }
+                    if let Some(enabled) = icons {
+                        log::info!("Suggestion icons set to {}", enabled);
+                        settings.suggestion_icons = enabled;
                     }
                     if let Some(enabled) = git_ref_mtime {
                         log::info!("Git reference modification time display set to {}", enabled);

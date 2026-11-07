@@ -153,14 +153,6 @@ impl MouseState {
         self.current_pointer_shape = PointerShape::Default;
     }
 
-    pub fn toggle(&mut self) {
-        if self.enabled {
-            self.disable();
-        } else {
-            self.enable();
-        }
-    }
-
     pub fn is_enabled(&self) -> bool {
         self.enabled
     }

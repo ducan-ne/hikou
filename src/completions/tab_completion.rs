@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::vec;
 
 use super::context::{self as tab_completion_context, CompType};
+use super::help_comp;
 use crate::active_suggestions::{
     ActiveSuggestions, ActiveSuggestionsBuilder, ProcessedSuggestion, SuggestionDescription,
     UnprocessedSuggestion,
@@ -203,13 +204,10 @@ fn run_flyline_compspec(
 pub(crate) fn gen_completions_internal(
     completion_context: &tab_completion_context::CompletionContext,
     auto_started: bool,
-    will_run_flycomp_if_prog_comp_is_useless: bool,
+    help_completion: bool,
 ) -> Option<ActiveSuggestionsBuilder> {
-    let mut builder = gen_completions_uncomitted(
-        completion_context,
-        auto_started,
-        will_run_flycomp_if_prog_comp_is_useless,
-    )?;
+    let mut builder =
+        gen_completions_uncomitted(completion_context, auto_started, help_completion)?;
 
     let all_processed = if cfg!(test) {
         // Tests demand determinism: process everything and always compute
@@ -234,7 +232,7 @@ pub(crate) fn gen_completions_internal(
 fn gen_completions_uncomitted(
     completion_context: &tab_completion_context::CompletionContext,
     auto_started: bool,
-    will_run_flycomp_if_prog_comp_is_useless: bool,
+    help_completion: bool,
 ) -> Option<ActiveSuggestionsBuilder> {
     log::debug!("Completion context: {:#?}", completion_context);
 
@@ -281,7 +279,7 @@ fn gen_completions_uncomitted(
                 // https://www.reddit.com/r/bash/comments/eqwitd/programmable_completion_on_expanded_aliases_not/
                 // Since aliases are the highest priority in command word resolution,
                 // If it is an alias, lets expand it here for better completion results.
-                if let Some(mut builder) =
+                if let Some(builder) =
                     run_comp_spec_completion(completion_context, initial_command_word)
                 {
                     log::debug!(
@@ -289,12 +287,16 @@ fn gen_completions_uncomitted(
                         builder.len(),
                         initial_command_word
                     );
-                    if builder.compspec_was_useful == Some(false)
-                        && will_run_flycomp_if_prog_comp_is_useless
+                    // No compspec for this command, or the compspec gave
+                    // nothing here: read its --help instead.
+                    if (builder.compspec_was_useful == Some(false) || builder.is_empty())
+                        && help_completion
+                        && let Some(help_builder) =
+                            help_comp::complete(completion_context, initial_command_word)
                     {
-                        builder.should_run_flycomp = true;
+                        return Some(help_builder.with_comp_type(comp_type.clone()));
                     }
-                    if !builder.is_empty() || builder.should_run_flycomp {
+                    if !builder.is_empty() {
                         return Some(builder.with_comp_type(comp_type.clone()));
                     }
                 }
@@ -1111,20 +1113,6 @@ impl App<'_> {
         load_time: std::time::Duration,
         auto_started: bool,
     ) {
-        let completion_context = self.get_completion_context();
-        let command_word = completion_context
-            .context
-            .as_ref()
-            .split_whitespace()
-            .next()
-            .unwrap_or("")
-            .to_string();
-
-        if builder.should_run_flycomp {
-            self.start_flycomp_prompt(command_word, wuc_substring.s.clone(), false);
-            return;
-        }
-
         if auto_started {
             if builder.is_empty() {
                 self.content_mode = ContentMode::Normal;
@@ -1165,12 +1153,7 @@ impl App<'_> {
             }
         }
     }
-    pub(crate) fn start_flycomp_prompt(
-        &mut self,
-        command_word: String,
-        word_under_cursor: String,
-        forced: bool,
-    ) {
+    pub(crate) fn start_flycomp_prompt(&mut self, command_word: String, word_under_cursor: String) {
         let output_dir = crate::settings().flycomp.output_dir();
         let dump_path = shell::backend()
             .resolve_completion_script_path(&command_word, output_dir)
@@ -1181,7 +1164,6 @@ impl App<'_> {
             word_under_cursor,
             selection: FlycompPromptSelection::Yes,
             dump_path,
-            forced,
         };
     }
 
@@ -1202,7 +1184,7 @@ impl App<'_> {
             .unwrap_or("")
             .to_string();
         if !command_word.is_empty() {
-            self.start_flycomp_prompt(command_word, wuc_substring.s, true);
+            self.start_flycomp_prompt(command_word, wuc_substring.s);
         }
     }
 
@@ -1231,18 +1213,6 @@ impl App<'_> {
 
         let completion_context_owned = completion_context.into_owned();
 
-        let command_word = completion_context_owned
-            .context
-            .as_ref()
-            .split_whitespace()
-            .next()
-            .unwrap_or("")
-            .to_string();
-        let will_run_flycomp_if_prog_comp_is_useless = crate::settings().flycomp.enabled()
-            && !crate::settings().flycomp.is_blacklisted(&command_word)
-            && !auto_started
-            && (wuc_substring.s.is_empty() || wuc_substring.s.chars().all(|c| c == '-'));
-
         let start_time = std::time::Instant::now();
 
         if let Some(handle) = subshell_ipc::spawn_subshell(move || {
@@ -1250,11 +1220,7 @@ impl App<'_> {
             log::trace!("TabCompletion child subshell started completion generation...");
 
             let completion_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                gen_completions_internal(
-                    &completion_context_owned,
-                    auto_started,
-                    will_run_flycomp_if_prog_comp_is_useless,
-                )
+                gen_completions_internal(&completion_context_owned, auto_started, true)
             }));
 
             let elapsed = thread_start.elapsed();

@@ -404,6 +404,7 @@ pub enum MouseEventAction {
     ClickTutorialNext,
     PromptDirAccept,
     PromptDirSelect,
+    PromptDirCopy,
     ClickClipboard,
     ClickPromptCopyBuffer,
     FlycompSelectYes,
@@ -462,6 +463,13 @@ pub static DEFAULT_MOUSE_BINDINGS: LazyLock<Vec<MouseBinding>> = LazyLock::new(|
                 + MouseContextVar::ScrollDown
                 + !MouseContextVar::OverCellSemantically(TagPattern::RightClickMenu),
             &[MouseEventAction::RightClickMenuDismiss],
+        ),
+        // Right click on a directory of the prompt copies its path. The menu
+        // below edits the command line, so it is no use over the prompt.
+        MouseBinding::new(
+            MouseContextVar::RightButtonClickedDown
+                + MouseContextVar::OverCellSemantically(TagPattern::Ps1PromptCwd),
+            &[MouseEventAction::PromptDirCopy],
         ),
         // Right click menu popup opening
         MouseBinding::new(
@@ -1256,6 +1264,12 @@ impl MouseEventAction {
                     app.content_mode = ContentMode::PromptDirSelect(idx);
                 }
                 MouseActionOutput::dont_update()
+            }
+            MouseEventAction::PromptDirCopy => {
+                if let Some(Tag::PromptCwdWidget(idx)) = clicked_tag {
+                    app.copy_cwd_path(idx);
+                }
+                MouseActionOutput::update_now()
             }
             MouseEventAction::PromptDirSelectDismiss => {
                 if matches!(app.content_mode, ContentMode::PromptDirSelect(_)) {
