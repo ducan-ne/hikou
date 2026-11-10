@@ -9,6 +9,8 @@
 //! - shell word
 //! - the inside and the outside of quotes, `$( )`, `( )`, `{ }`, `${ }`,
 //!   `$(( ))` and backticks
+//! - an option with its value (`-H "Accept: json"`), then the run of the same
+//!   option (every `-H` header)
 //! - simple command (between `|`, `&&`, `||`, `;`, `&` and newlines)
 //! - pipeline (between `&&`, `||`, `;`, `&` and newlines)
 //! - the whole command list of a scope, and the whole line
@@ -53,6 +55,8 @@ struct Scanner<'a> {
 /// Tracks the start of the current word, command and pipeline in a scope.
 struct ScopeState {
     word: Option<usize>,
+    /// Words of the current command.
+    words: Vec<Range<usize>>,
     command: usize,
     pipeline: usize,
 }
@@ -79,6 +83,7 @@ impl Scanner<'_> {
     fn scope(&mut self, start: usize, close: Option<u8>) -> usize {
         let mut st = ScopeState {
             word: None,
+            words: Vec::new(),
             command: start,
             pipeline: start,
         };
@@ -145,11 +150,50 @@ impl Scanner<'_> {
         if let Some(start) = st.word.take() {
             self.nodes.push(start..end);
             self.word_parts(start..end);
+            st.words.push(start..end);
         }
+    }
+
+    /// Records the argument ranges of a command: each option with its value
+    /// (`-H "Accept: json"`) and runs of the same option (every `-H` header).
+    fn command_args(&mut self, words: &[Range<usize>]) {
+        let text = |r: &Range<usize>| &self.s[r.clone()];
+        let is_flag = |w: &[u8]| w.len() > 1 && w[0] == b'-' && !w.contains(&b'=');
+        let mut i = 1;
+        let mut run: Option<(usize, usize)> = None; // (first flag word, last value word)
+        let mut ranges = Vec::new();
+        while i < words.len() {
+            let paired = i + 1 < words.len()
+                && is_flag(text(&words[i]))
+                && !text(&words[i + 1]).starts_with(b"-");
+            if !paired {
+                if let Some((first, last)) = run.take() {
+                    ranges.push(words[first].start..words[last].end);
+                }
+                i += 1;
+                continue;
+            }
+            ranges.push(words[i].start..words[i + 1].end);
+            run = match run {
+                Some((first, _)) if text(&words[first]) == text(&words[i]) => Some((first, i + 1)),
+                Some((first, last)) => {
+                    ranges.push(words[first].start..words[last].end);
+                    Some((i, i + 1))
+                }
+                None => Some((i, i + 1)),
+            };
+            i += 2;
+        }
+        if let Some((first, last)) = run {
+            ranges.push(words[first].start..words[last].end);
+        }
+        self.nodes.extend(ranges);
     }
 
     fn end_command(&mut self, st: &mut ScopeState, end: usize, next: usize) {
         self.end_word(st, end);
+        let words = std::mem::take(&mut st.words);
+        self.command_args(&words);
         self.push_trimmed(st.command..end);
         st.command = next;
     }
@@ -358,6 +402,7 @@ mod tests {
                 "bug",
                 "fix the bug now",
                 r#""fix the bug now""#,
+                r#"-m "fix the bug now""#,
                 r#"git commit -m "fix the bug now""#,
             ]
         );
@@ -391,6 +436,27 @@ mod tests {
         assert_eq!(
             steps("make 2>&|1 | less"),
             ["1", "2>&1", "make 2>&1", "make 2>&1 | less"]
+        );
+    }
+
+    #[test]
+    fn option_value_then_same_options() {
+        let text = r#"curl https://api.example.com/v1 -H "Authorization: Bearer sk-test" -H "Content-Type: application/json" -d '{"a":1}'"#;
+        let quoted = r#""Content-Type: application/json""#;
+        let start = text.find(quoted).unwrap();
+        let mut sel = start..start + quoted.len();
+        let mut out = Vec::new();
+        while let Some(next) = expand(text, sel.clone()) {
+            out.push(&text[next.clone()]);
+            sel = next;
+        }
+        assert_eq!(
+            out,
+            [
+                r#"-H "Content-Type: application/json""#,
+                r#"-H "Authorization: Bearer sk-test" -H "Content-Type: application/json""#,
+                text,
+            ]
         );
     }
 
