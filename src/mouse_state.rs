@@ -103,7 +103,7 @@ impl MouseState {
         let set_mode = |code| Csi::Mode(Mode::SetDecPrivateMode(DecPrivateMode::Code(code)));
 
         match mode {
-            MouseMode::Disabled => {
+            MouseMode::Disabled | MouseMode::Select => {
                 if self.enabled {
                     self.disable();
                 }

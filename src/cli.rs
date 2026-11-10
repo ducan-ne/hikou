@@ -113,7 +113,7 @@ struct FlylineArgs {
     /// Idle frame rate in frames per second when inactive (default 0.2)
     #[arg(long = "set-idle-frame-rate", value_name = "FPS", value_parser = parse_idle_frame_rate)]
     idle_frame_rate: Option<f64>,
-    /// Mouse capture mode (disabled, simple, smart). Default is smart.
+    /// Mouse capture mode (disabled, simple, smart, select). Default is select.
     #[arg(long = "set-mouse-mode", value_name = "MODE", hide = true)]
     mouse_mode: Option<settings::MouseMode>,
     /// Send shell integration escape codes (OSC 133 / OSC 633): none, only-prompt-pos, or full
@@ -477,8 +477,8 @@ enum Commands {
         arg_required_else_help = true
     )]
     SetCursor {
-        /// Cursor rendering backend.  `flyline` renders a custom cursor (the default);
-        /// `terminal` defers to the terminal emulator.
+        /// Cursor rendering backend.  `terminal` (the default) uses the terminal's
+        /// cursor as a steady line; `flyline` renders a custom animated block cursor.
         #[arg(long)]
         backend: Option<cursor::CursorBackend>,
         /// Interpolation speed (1/second), or `none` to disable
@@ -680,7 +680,7 @@ enum Commands {
         /// Whether to change the mouse cursor shape depending on what is hovered.
         #[arg(long = "change-shape", default_missing_value = "true", num_args = 0..=1)]
         change_shape: Option<bool>,
-        /// Mouse capture mode (disabled, simple, smart).
+        /// Mouse capture mode (disabled, simple, smart, select).
         #[arg(long = "mode", value_name = "MODE")]
         mode: Option<settings::MouseMode>,
     },
@@ -1717,7 +1717,7 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                     effect_easing,
                 }) => {
                     // If the user configures flyline-only options without explicitly setting the backend,
-                    // and we defaulted to terminal (e.g. on kitty), automatically switch to flyline.
+                    // and we defaulted to terminal, automatically switch to flyline.
                     if backend.is_none()
                         && settings.cursor_config.is_backend_unset()
                         && (style.is_some()

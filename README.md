@@ -442,10 +442,11 @@ Click to move your cursor, select suggestions, and hover for tooltips.
 Flyline must capture mouse events for the entire terminal, which isn't always desirable.
 For instance, you might want to select text above the current prompt with your mouse.
 
-Flyline offers three mouse modes:
+Flyline offers four mouse modes:
+- `select` (default): The terminal keeps the mouse, so you can always select text. Flyline captures the mouse only while a menu you opened is on screen (Tab completion, history search, agent output, prompt directories). Press Escape (with nothing to close) to give the mouse to flyline until the next prompt, and again to take it back
 - `disabled`: Never capture mouse events
 - `simple`: Mouse capture is on by default; toggled when Escape is pressed
-- `smart` (default): Mouse capture is on by default with automatic management: disabled on scroll or when the user clicks above the viewport, re-enabled on any keypress or when focus is regained. Press Escape to release the mouse so you can select text in the terminal; more Escape presses keep it released, and any other key takes it back
+- `smart`: Mouse capture is on by default with automatic management: disabled on scroll or when the user clicks above the viewport, re-enabled on any keypress or when focus is regained. Press Escape to release the mouse so you can select text in the terminal; more Escape presses keep it released, and any other key takes it back
 
 I'd recommend [setting up a mouse mode widget](#mouse-mode-widget) to know when mouse capture is enabled.
 
@@ -551,6 +552,24 @@ Flyline styles your filename tab completion results according to `$LS_COLORS`:
 
 [![LS_COLORS demo](https://github.com/HalFrgrd/flyline/releases/download/assets/demo_ls_colors.gif)](https://github.com/HalFrgrd/evp)
 
+# Cursor Tab next-edit predictions
+With `flyline suggestions --cursor-suggest true`, flyline asks Cursor's Tab model (the one Cursor's editor uses, through your local Cursor login) for the next edit of the command line, when history and tab completion have no inline suggestion. The model can insert, delete or replace text anywhere in the line, not only at the cursor:
+
+- An append at the cursor shows as gray ghost text. Accept it like a history suggestion (`→` or `End`).
+- Any other edit shows as an inline diff: deleted text is struck out in red, new text is green, and a `⇥ Tab` key hint follows the line. Press `Tab` to accept it, or `Esc` to dismiss it. After an accept, the cursor goes after the last change and flyline asks at once for the next edit.
+- While a completion menu is visible, `Tab` moves in the menu and the edit is not shown.
+
+The model sees:
+
+- the command line, the cursor position, and the edits you made to it in this prompt (so a rename in one place can predict the same rename in other places);
+- the files in the current directory, the last command and its exit status, and the related and recent history;
+- the cached `--help` of the command you type (see [flycomp](#automatic-completion-synthesis-flycomp));
+- the clipboard history.
+
+**Clipboard history.** macOS keeps only the current clipboard, so flyline reads it in the background at each prompt and before Cursor Tab requests, and keeps the last 10 unique texts (max 2 KB each) in `~/Library/Caches/flyline/clipboard_history.json` (`~/.cache/flyline/` on Linux, through `wl-paste` or `xclip`), with mode `600`. The 5 newest are sent to Cursor. Texts that a password manager marks as concealed (`org.nspasteboard.ConcealedType`), and texts that look like secrets (private keys, JWTs, `sk-`/`ghp_`/`xoxb-`-style keys, `password=`/`token:` assignments, long random tokens), are never stored. Delete the file to clear the history.
+
+The diff uses GitHub's diff colours (GitHub light for the light preset, GitHub dark for the dark preset). They are the `prediction-insert`, `prediction-delete` and `prediction-hint` palette slots, e.g. `flyline set-style prediction-insert="green" prediction-delete="strike red"` (see [Colour palette](#colour-palette)).
+
 # Command history
 
 **Fuzzy history search:**
@@ -597,7 +616,7 @@ It is similar to Atuin but local only and uses a JSONL file instead of a SQLite 
 
 # Cursor animations and styles
 
-Flyline can configure the cursor styling, color, and interpolation/easing animations. When moving the cursor or deleting/inserting characters, the cursor dynamically slides and animates to its new position.
+By default flyline uses the terminal's cursor as a steady line. The `flyline` cursor backend draws an animated block instead, with configurable styling, color, and interpolation/easing animations. When moving the cursor or deleting/inserting characters, that cursor slides and animates to its new position.
 
 You can configure the style and animation effects using the `flyline set-cursor` command:
 
@@ -624,11 +643,7 @@ I recommend setting `cursor-click-to-move = false`.
 When this is `true`, incorrect mouse events are sent to flyline.
 
 ## Kitty:
-When running inside Kitty, it is highly recommended to use the terminal cursor backend:
-```bash
-flyline set-cursor --backend terminal
-```
-By default, Flyline detects if it is running in Kitty and defaults to the `terminal` backend. Using the custom `flyline` cursor backend inside Kitty hides the terminal's native hardware cursor, which prevents Kitty from detecting shell prompts, causing it to ask for confirmation when closing the terminal window.
+Keep the default `terminal` cursor backend in Kitty. The custom `flyline` cursor backend hides the terminal's native hardware cursor, which prevents Kitty from detecting shell prompts, causing it to ask for confirmation when closing the terminal window.
 
 ## VS Code:
 Recommended settings
@@ -670,10 +685,7 @@ Support for 24-bit colour is only found in recent version of GNU Screen and need
 ```
 truecolor on
 ```
-This is required for the flyline default cursor to work. Otherwise, you should use the terminal backend cursor:
-```bash
-flyline set-cursor --backend terminal
-```
+This is required for the `flyline` cursor backend to work. Otherwise, keep the default `terminal` cursor backend.
 
 ## Shell integration
 Flyline prints [OSC 133](https://sw.kovidgoyal.net/kitty/shell-integration/#notes-for-shell-developers) and [OSC 633](https://code.visualstudio.com/docs/terminal/shell-integration#_supported-escape-sequences) escape codes to integrate the shell with the terminal. These are on by default and can be disabled with `flyline --send-shell-integration-codes none`.

@@ -1,7 +1,6 @@
 use crate::active_suggestions::ANIMATION_FRAME_FPS;
 use crate::content::Coord;
 use crate::settings::ColourTheme;
-use crate::term_info;
 use clap::ValueEnum;
 pub use flycontent::easing::{CursorEasing, fade_intensity};
 pub use flycontent::palette::CursorStyleConfig;
@@ -43,10 +42,10 @@ fn lerp_rgb(from: (u8, u8, u8), to: (u8, u8, u8), t: f32) -> Color {
     ValueEnum, Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize,
 )]
 pub enum CursorBackend {
-    /// Flyline renders a custom cursor.
-    #[default]
+    /// Flyline renders a custom animated block cursor.
     Flyline,
-    /// Leave cursor rendering entirely to the terminal emulator.
+    /// The terminal emulator draws the cursor as a steady line (the default).
+    #[default]
     Terminal,
 }
 
@@ -143,15 +142,9 @@ pub struct CursorConfig {
 }
 
 impl CursorConfig {
-    /// Resolves the cursor backend to use, defaulting to `Terminal` on Kitty and `Flyline` otherwise.
+    /// Resolves the cursor backend to use, defaulting to `Terminal`.
     pub fn backend(&self) -> CursorBackend {
-        self.backend.unwrap_or_else(|| {
-            if term_info::is_kitty() {
-                CursorBackend::Terminal
-            } else {
-                CursorBackend::Flyline
-            }
-        })
+        self.backend.unwrap_or_default()
     }
 
     /// Sets the cursor rendering backend.

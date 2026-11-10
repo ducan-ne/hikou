@@ -89,6 +89,10 @@ impl ShellBackend for BashBackend {
         funcs::get_command_info(cmd)
     }
 
+    fn function_body(&self, name: &str) -> Option<String> {
+        funcs::get_function_body(name)
+    }
+
     fn run_programmable_completions(
         &self,
         full_command: &str,

@@ -38,6 +38,7 @@ pub mod content {
     pub use flycontent::utils::*;
 }
 pub use flycontent::palette;
+mod clipboard_history;
 mod cursor;
 mod cursor_tab;
 pub mod git;

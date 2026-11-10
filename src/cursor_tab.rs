@@ -1,8 +1,18 @@
-//! Fallback inline suggestions from Cursor Tab (`aiserver.v1.AiService/StreamCpp`).
+//! Next-edit predictions from Cursor Tab (`aiserver.v1.AiService/StreamCpp`).
 //!
 //! When neither history nor tab completion gives an inline suggestion, flyline
-//! sends the command line to Cursor's StreamCpp model and shows the model's
-//! continuation of the line as ghost text.
+//! sends the command line, the cursor position and context to Cursor's
+//! StreamCpp model. The model can insert, delete or replace text anywhere in
+//! the command line. A plain append at the cursor shows as ghost text; other
+//! edits show as an inline diff that Tab accepts.
+//!
+//! The context the model sees:
+//! - the file: comment sections (the files in the cwd, the last command, the
+//!   clipboard history, the `--help` of the command being typed), the recent
+//!   and related history, then the command line with the caret;
+//! - the edit history of this command line, as Cursor diff records.
+//!
+//! The model uses comments in the file; it ignores StreamCpp context items.
 //!
 //! The request is a Connect-RPC (`application/connect+proto`) call over HTTP/2.
 //! It runs as a `/usr/bin/curl` child process, so the event loop only polls it
@@ -14,6 +24,7 @@
 
 use crate::kill_on_drop_child::KillOnDropChild;
 use base64::Engine;
+use similar::ChangeTag;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -22,66 +33,307 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const STREAM_CPP_URL: &str = "https://api2.cursor.sh/aiserver.v1.AiService/StreamCpp";
 const CLIENT_VERSION: &str = "3.0.16";
+/// The name of the file the model edits.
+const FILE_PATH: &str = "commands.sh";
 /// Time without buffer changes before a request starts.
 const DEBOUNCE: Duration = Duration::from_millis(150);
 const TIMEOUT_SECS: f64 = 4.0;
 /// Number of recent unique history commands sent as context above the command
 /// line. More context makes the model suggest less often.
-const HISTORY_CONTEXT_LINES: usize = 10;
+const HISTORY_CONTEXT_LINES: usize = 8;
+/// Number of older history commands that start with the same command word as
+/// the command line, sent above the recent ones.
+const RELATED_HISTORY_LINES: usize = 6;
 /// History commands longer than this are left out of the context.
 const MAX_HISTORY_LINE_LEN: usize = 200;
-/// Non-empty lines of `--help` text sent as context, and their maximum length.
-const MAX_HELP_LINES: usize = 80;
-const MAX_HELP_LINE_LEN: usize = 160;
+/// Maximum length of a comment line of a context section.
+const MAX_COMMENT_LINE_LEN: usize = 160;
+/// Number of edit records of the command line sent to the model.
+const MAX_EDIT_RECORDS: usize = 5;
+/// Buffers longer than this are not diffed (the diff is quadratic).
+const MAX_DIFF_LEN: usize = 4000;
 
 const CONNECT_FLAG_COMPRESSED: u8 = 0x01;
 const CONNECT_FLAG_END_STREAM: u8 = 0x02;
 
-// ── State machine owned by the app ──────────────────────────────────────────
+// ── Request context ─────────────────────────────────────────────────────────
 
-/// What the model sees: the recent commands and the command line being typed.
-pub(crate) struct RequestContext {
-    pub cwd: String,
-    /// `(title, text)` of the cached `--help` of the command or subcommand
-    /// being typed, e.g. `("browse session --help", "...")`.
-    pub help: Option<(String, String)>,
-    pub history: Vec<String>,
-    pub buffer: String,
+/// A comment section of the file, like the clipboard history or the
+/// `--help` of the command being typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ContextSection {
+    pub title: String,
+    pub text: String,
+    /// Non-empty lines of `text` that are sent.
+    pub max_lines: usize,
 }
 
-/// The most recent unique single-line commands of `commands`, which is in
-/// time order. The result is in time order too.
+/// What the model sees.
+pub(crate) struct RequestContext {
+    pub cwd: String,
+    /// Comment sections, in file order.
+    pub sections: Vec<ContextSection>,
+    pub history: Vec<String>,
+    pub buffer: String,
+    /// Byte offset of the cursor in `buffer`.
+    pub cursor: usize,
+    /// Earlier changes of the command line, oldest first.
+    pub edits: Vec<BufferEdit>,
+}
+
+/// The history above the command line: older commands that start with the
+/// same command word as `buffer`, then the most recent unique commands.
+/// `commands` is in time order, and so is the result.
 pub(crate) fn history_context<'a>(
-    commands: impl DoubleEndedIterator<Item = &'a str>,
+    commands: impl DoubleEndedIterator<Item = &'a str> + Clone,
+    buffer: &str,
 ) -> Vec<String> {
+    let usable =
+        |c: &&str| !c.contains('\n') && c.len() <= MAX_HISTORY_LINE_LEN && !c.trim().is_empty();
     let mut seen = std::collections::HashSet::new();
-    let mut out: Vec<String> = commands
+    let mut recent: Vec<&str> = commands
+        .clone()
         .rev()
-        .filter(|c| !c.contains('\n') && c.len() <= MAX_HISTORY_LINE_LEN && !c.trim().is_empty())
+        .filter(usable)
         .filter(|c| seen.insert(*c))
         .take(HISTORY_CONTEXT_LINES)
-        .map(str::to_string)
         .collect();
-    out.reverse();
+    recent.reverse();
+
+    let word = buffer.split_whitespace().next().unwrap_or("");
+    let mut related: Vec<&str> = if word.is_empty() {
+        Vec::new()
+    } else {
+        commands
+            .rev()
+            .filter(usable)
+            .filter(|c| c.split_whitespace().next() == Some(word))
+            .filter(|c| seen.insert(*c))
+            .take(RELATED_HISTORY_LINES)
+            .collect()
+    };
+    related.reverse();
+    related
+        .into_iter()
+        .chain(recent)
+        .map(str::to_string)
+        .collect()
+}
+
+/// One change of the command line: the text before and after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BufferEdit {
+    pub before: String,
+    pub after: String,
+}
+
+/// The changes of the command line in this prompt. Typing in one place makes
+/// one record that grows; an edit in another place starts a new record.
+#[derive(Debug, Default)]
+pub(crate) struct EditHistory {
+    records: Vec<BufferEdit>,
+    last: Option<String>,
+    /// Where the previous change ended, in the buffer after it.
+    last_change_end: usize,
+}
+
+impl EditHistory {
+    pub fn observe(&mut self, buffer: &str) {
+        let Some(last) = self.last.replace(buffer.to_string()) else {
+            return;
+        };
+        if last == buffer {
+            return;
+        }
+        let (start, end) = changed_region(&last, buffer);
+        let continues = self.records.last().is_some_and(|prev| prev.after == last)
+            && start + 1 >= self.last_change_end
+            && start <= self.last_change_end + 1;
+        self.last_change_end = end;
+        if continues && let Some(prev) = self.records.last_mut() {
+            prev.after = buffer.to_string();
+            if prev.after == prev.before {
+                self.records.pop();
+            }
+            return;
+        }
+        self.records.push(BufferEdit {
+            before: last,
+            after: buffer.to_string(),
+        });
+        if self.records.len() > MAX_EDIT_RECORDS {
+            self.records.remove(0);
+        }
+    }
+
+    pub fn records(&self) -> &[BufferEdit] {
+        &self.records
+    }
+}
+
+/// The byte range in `after` that differs from `before` (common prefix and
+/// suffix removed).
+fn changed_region(before: &str, after: &str) -> (usize, usize) {
+    let prefix = before
+        .char_indices()
+        .zip(after.chars())
+        .find(|((_, a), b)| a != b)
+        .map_or(before.len().min(after.len()), |((i, _), _)| i);
+    let suffix = before[prefix..]
+        .chars()
+        .rev()
+        .zip(after[prefix..].chars().rev())
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a.len_utf8())
+        .sum::<usize>();
+    (prefix, after.len() - suffix)
+}
+
+// ── Predictions ─────────────────────────────────────────────────────────────
+
+/// A predicted command line for the command line `base`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Prediction {
+    pub base: String,
+    pub line: String,
+}
+
+/// Whether `buffer` is on the way from `base` to `line`: the user typed or
+/// deleted part of the predicted edit, so the rest of it still applies.
+fn is_between(base: &str, buffer: &str, line: &str) -> bool {
+    if buffer == line {
+        return false;
+    }
+    if buffer == base {
+        return true;
+    }
+    if [base, buffer, line].iter().any(|s| s.len() > MAX_DIFF_LEN) {
+        return false;
+    }
+    is_inside_one_change(base, buffer, line)
+        || char_distance(base, buffer) + char_distance(buffer, line) == char_distance(base, line)
+}
+
+/// Whether `buffer` differs from `base` inside one change of the prediction,
+/// and there holds part of the old text (the user deletes it) or the start of
+/// the new text (the user types it after deleting the old text).
+fn is_inside_one_change(base: &str, buffer: &str, line: &str) -> bool {
+    let (start, end) = changed_region(base, buffer);
+    // The same region in `base` coordinates.
+    let base_end = base.len() - (buffer.len() - end);
+    let mut pos = 0;
+    let mut segments = diff_segments(base, line).into_iter().peekable();
+    while let Some((tag, text)) = segments.next() {
+        if tag == ChangeTag::Equal {
+            pos += text.len();
+            continue;
+        }
+        let (deleted, inserted) = match tag {
+            ChangeTag::Delete => match segments.next_if(|(t, _)| *t == ChangeTag::Insert) {
+                Some((_, inserted)) => (text, inserted),
+                None => (text, String::new()),
+            },
+            _ => (String::new(), text),
+        };
+        let hunk_end = pos + deleted.len();
+        if pos <= start && base_end <= hunk_end {
+            let Some(now) = buffer.get(pos..hunk_end + buffer.len() - base.len()) else {
+                return false;
+            };
+            return deleted.starts_with(now) || deleted.ends_with(now) || inserted.starts_with(now);
+        }
+        pos = hunk_end;
+    }
+    false
+}
+
+/// The number of characters to insert and delete to change `a` into `b`.
+fn char_distance(a: &str, b: &str) -> usize {
+    similar::TextDiff::from_chars(a, b)
+        .iter_all_changes()
+        .filter(|c| c.tag() != ChangeTag::Equal)
+        .count()
+}
+
+/// The parts of a change from `old` to `new`: words that changed, with the
+/// characters they share at their start and end kept as equal text.
+pub(crate) fn diff_segments(old: &str, new: &str) -> Vec<(ChangeTag, String)> {
+    let raw = similar::utils::diff_words(similar::Algorithm::Myers, old, new);
+    let mut out: Vec<(ChangeTag, String)> = Vec::new();
+    let mut push = |tag: ChangeTag, text: &str| {
+        if text.is_empty() {
+            return;
+        }
+        match out.last_mut() {
+            Some((last, s)) if *last == tag => s.push_str(text),
+            _ => out.push((tag, text.to_string())),
+        }
+    };
+    let mut i = 0;
+    while i < raw.len() {
+        let (tag, text) = raw[i];
+        if tag == ChangeTag::Delete
+            && let Some((ChangeTag::Insert, inserted)) = raw.get(i + 1)
+        {
+            let (start, end) = changed_region(text, inserted);
+            let deleted_end = text.len() - (inserted.len() - end);
+            push(ChangeTag::Equal, &text[..start]);
+            push(ChangeTag::Delete, &text[start..deleted_end.max(start)]);
+            push(ChangeTag::Insert, &inserted[start..end]);
+            push(ChangeTag::Equal, &inserted[end..]);
+            i += 2;
+            continue;
+        }
+        push(tag, text);
+        i += 1;
+    }
     out
 }
 
+/// The text `line` adds after the cursor when it only appends to `buffer`
+/// there.
+pub(crate) fn appended_text<'a>(buffer: &str, cursor: usize, line: &'a str) -> Option<&'a str> {
+    (cursor == buffer.len())
+        .then(|| line.strip_prefix(buffer))
+        .flatten()
+        .filter(|rest| !rest.is_empty())
+}
+
+/// Where the cursor goes after accepting `line` for `buffer`: after the last
+/// change.
+pub(crate) fn cursor_after_accept(buffer: &str, line: &str) -> usize {
+    let mut pos = 0;
+    let mut after_change = line.len();
+    for (tag, text) in diff_segments(buffer, line) {
+        match tag {
+            ChangeTag::Equal => pos += text.len(),
+            ChangeTag::Insert => {
+                pos += text.len();
+                after_change = pos;
+            }
+            ChangeTag::Delete => after_change = pos,
+        }
+    }
+    after_change
+}
+
+// ── State machine owned by the app ──────────────────────────────────────────
+
 struct PendingRequest {
     buffer: String,
-    file_contents: String,
+    request: FileRequest,
     child: KillOnDropChild,
     files: TempFiles,
 }
 
-/// Debounce, in-flight request, and last answer of the Cursor fallback.
+/// Debounce, in-flight request, and last answer of Cursor Tab.
 #[derive(Default)]
 pub(crate) struct CursorTab {
-    due: Option<(String, Instant)>,
+    due: Option<((String, usize), Instant)>,
     pending: Option<PendingRequest>,
-    /// The buffer of the last request sent, so one buffer is asked only once.
-    asked: Option<String>,
-    /// The whole command line the model proposed for the last answered request.
-    suggested_line: Option<String>,
+    /// The buffer and cursor of the last request sent, so each is asked once.
+    asked: Option<(String, usize)>,
+    prediction: Option<Prediction>,
 }
 
 impl std::fmt::Debug for CursorTab {
@@ -89,54 +341,67 @@ impl std::fmt::Debug for CursorTab {
         f.debug_struct("CursorTab")
             .field("due", &self.due.as_ref().map(|(b, _)| b))
             .field("pending", &self.pending.as_ref().map(|p| &p.buffer))
-            .field("suggested_line", &self.suggested_line)
+            .field("prediction", &self.prediction)
             .finish()
     }
 }
 
 impl CursorTab {
-    /// The rest of the last proposed line, while `buffer` is still a prefix of it.
-    pub fn suggestion_for(&self, buffer: &str) -> Option<String> {
-        let rest = self.suggested_line.as_deref()?.strip_prefix(buffer)?;
-        (!rest.is_empty()).then(|| rest.to_string())
+    /// The predicted command line, while `buffer` is still on the way to it.
+    pub fn prediction_for(&self, buffer: &str) -> Option<&str> {
+        let p = self.prediction.as_ref()?;
+        is_between(&p.base, buffer, &p.line).then_some(p.line.as_str())
     }
 
-    /// Ask the model for `buffer` once the buffer stops changing.
-    pub fn schedule(&mut self, buffer: &str) {
-        let already_asked = self.due.as_ref().is_some_and(|(b, _)| b == buffer)
-            || self.asked.as_deref() == Some(buffer);
-        if already_asked || self.suggestion_for(buffer).is_some() {
+    /// Ask the model for `buffer` with the cursor at `cursor` once the buffer
+    /// stops changing.
+    pub fn schedule(&mut self, buffer: &str, cursor: usize) {
+        self.schedule_after(buffer, cursor, DEBOUNCE);
+    }
+
+    /// Ask the model at once, e.g. for the next edit after an accepted one.
+    pub fn schedule_now(&mut self, buffer: &str, cursor: usize) {
+        self.schedule_after(buffer, cursor, Duration::ZERO);
+    }
+
+    fn schedule_after(&mut self, buffer: &str, cursor: usize, delay: Duration) {
+        let key = (buffer.to_string(), cursor);
+        let already_asked =
+            self.due.as_ref().is_some_and(|(k, _)| *k == key) || self.asked.as_ref() == Some(&key);
+        if already_asked || self.prediction_for(buffer).is_some() {
             return;
         }
         self.pending = None;
-        self.due = Some((buffer.to_string(), Instant::now()));
+        // `due` holds the time the request may start.
+        self.due = Some((key, Instant::now() + delay));
     }
 
-    /// Drop the scheduled and in-flight requests.
+    /// Drop the scheduled and in-flight requests and the prediction.
     pub fn cancel(&mut self) {
         self.due = None;
         self.pending = None;
         self.asked = None;
+        self.prediction = None;
     }
 
-    /// The buffer of a request whose debounce has elapsed.
-    pub fn due_buffer(&self) -> Option<&str> {
+    /// The buffer and cursor of a request whose debounce has elapsed.
+    pub fn due_request(&self) -> Option<(&str, usize)> {
         self.due
             .as_ref()
-            .filter(|(_, since)| since.elapsed() >= DEBOUNCE)
-            .map(|(b, _)| b.as_str())
+            .filter(|(_, at)| Instant::now() >= *at)
+            .map(|((b, c), _)| (b.as_str(), *c))
     }
 
     pub fn start(&mut self, ctx: RequestContext) {
         self.due = None;
-        self.asked = Some(ctx.buffer.clone());
-        let file_contents = file_contents(&ctx);
-        log::trace!("Cursor Tab request file:\n{}", file_contents);
-        match spawn_request(&file_contents) {
+        self.asked = Some((ctx.buffer.clone(), ctx.cursor));
+        let request = FileRequest::new(&ctx);
+        log::trace!("Cursor Tab request file:\n{}", request.contents);
+        match spawn_request(&request) {
             Ok((child, files)) => {
                 self.pending = Some(PendingRequest {
                     buffer: ctx.buffer,
-                    file_contents,
+                    request,
                     child,
                     files,
                 });
@@ -145,7 +410,8 @@ impl CursorTab {
         }
     }
 
-    /// Returns `true` when an answer has arrived and the suggestion may have changed.
+    /// Returns `true` when an answer has arrived and the prediction may have
+    /// changed.
     pub fn poll(&mut self) -> bool {
         let Some(pending) = self.pending.as_mut() else {
             return false;
@@ -173,55 +439,182 @@ impl CursorTab {
                 return false;
             }
         };
-        let answer = decode_envelopes(&raw).map(|msgs| {
-            let edits = group_primary_edits(&msgs);
-            suggested_line(&pending.file_contents, &edits)
-        });
-        match answer {
-            Ok(Some(rest)) => {
-                log::info!("Cursor Tab suggestion for {:?}: {:?}", pending.buffer, rest);
-                self.suggested_line = Some(format!("{}{}", pending.buffer, rest));
-                true
-            }
-            Ok(None) => {
-                log::debug!(
-                    "Cursor Tab: no suggestion for {:?} in {:?}",
-                    pending.buffer,
-                    decode_envelopes(&raw).map(|m| group_primary_edits(&m))
-                );
-                false
-            }
+        let edits = match decode_envelopes(&raw) {
+            Ok(msgs) => group_primary_edits(&msgs),
             Err(e) => {
                 log::warn!("Cursor Tab: {}", e);
+                return false;
+            }
+        };
+        match predicted_buffer(&pending.request, &edits) {
+            Some(line) => {
+                log::info!("Cursor Tab prediction for {:?}: {:?}", pending.buffer, line);
+                self.prediction = Some(Prediction {
+                    base: pending.buffer,
+                    line,
+                });
+                true
+            }
+            None => {
+                log::debug!(
+                    "Cursor Tab: no prediction for {:?} in {:?}",
+                    pending.buffer,
+                    edits
+                );
                 false
             }
         }
     }
 }
 
-/// The file the model edits: a cwd comment, the help of the command being
-/// typed as comments, the recent commands, and the command line last, with the
-/// caret at its end.
-fn file_contents(ctx: &RequestContext) -> String {
-    let mut out = format!("# cwd: {}\n", ctx.cwd);
-    if let Some((title, text)) = &ctx.help {
-        out.push_str(&format!("# {title}:\n"));
-        for line in text
-            .lines()
-            .map(str::trim_end)
-            .filter(|l| !l.trim().is_empty())
-            .take(MAX_HELP_LINES)
-        {
-            let line: String = line.chars().take(MAX_HELP_LINE_LEN).collect();
-            out.push_str(&format!("#   {line}\n"));
+// ── The file the model edits ────────────────────────────────────────────────
+
+/// The request for one prompt: the file contents, where the command line
+/// starts in it, and the caret.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FileRequest {
+    contents: String,
+    /// 0-indexed line of the first line of the command line.
+    buffer_line: usize,
+    /// 0-indexed caret line and UTF-16 column.
+    caret: (usize, usize),
+    /// Cursor diff records of the command line edits.
+    diff_records: Vec<String>,
+}
+
+impl FileRequest {
+    /// The file: a cwd comment, the context sections as comments, the
+    /// history, and the command line last.
+    fn new(ctx: &RequestContext) -> Self {
+        let mut contents = format!("# cwd: {}\n", ctx.cwd);
+        for section in &ctx.sections {
+            contents.push_str(&format!("# {}:\n", section.title));
+            for line in section
+                .text
+                .lines()
+                .map(str::trim_end)
+                .filter(|l| !l.trim().is_empty())
+                .take(section.max_lines)
+            {
+                let line: String = line.chars().take(MAX_COMMENT_LINE_LEN).collect();
+                contents.push_str(&format!("#   {line}\n"));
+            }
+        }
+        for cmd in &ctx.history {
+            contents.push_str(cmd);
+            contents.push('\n');
+        }
+        let buffer_line = contents.matches('\n').count();
+        contents.push_str(&ctx.buffer);
+
+        let cursor = floor_char_boundary(&ctx.buffer, ctx.cursor);
+        let before_cursor = &ctx.buffer[..cursor];
+        let caret_line = buffer_line + before_cursor.matches('\n').count();
+        let caret_col = before_cursor
+            .rsplit('\n')
+            .next()
+            .unwrap_or("")
+            .encode_utf16()
+            .count();
+
+        let diff_records = ctx
+            .edits
+            .iter()
+            .map(|e| diff_record(&e.before, &e.after, buffer_line))
+            .filter(|r| !r.is_empty())
+            .collect();
+        Self {
+            contents,
+            buffer_line,
+            caret: (caret_line, caret_col),
+            diff_records,
         }
     }
-    for cmd in &ctx.history {
-        out.push_str(cmd);
-        out.push('\n');
+}
+
+fn floor_char_boundary(s: &str, mut i: usize) -> usize {
+    i = i.min(s.len());
+    while !s.is_char_boundary(i) {
+        i -= 1;
     }
-    out.push_str(&ctx.buffer);
-    out
+    i
+}
+
+/// A Cursor diff record (`3-|old line` / `3+|new line`) for one change of the
+/// command line, which starts at the 0-indexed file line `first_line`.
+fn diff_record(before: &str, after: &str, first_line: usize) -> String {
+    let old: Vec<&str> = before.split('\n').collect();
+    let new: Vec<&str> = after.split('\n').collect();
+    let mut record = String::new();
+    for i in 0..old.len().max(new.len()) {
+        let (o, n) = (old.get(i), new.get(i));
+        if o == n {
+            continue;
+        }
+        let line = first_line + i + 1;
+        if let Some(o) = o {
+            record.push_str(&format!("{line}-|{o}\n"));
+        }
+        if let Some(n) = n {
+            record.push_str(&format!("{line}+|{n}\n"));
+        }
+    }
+    record
+}
+
+/// The command line after the model's edits, or `None` when the edits do not
+/// change it. Edits of the history above it are ignored, and so are lines the
+/// model adds after it.
+fn predicted_buffer(req: &FileRequest, edits: &[LineEdit]) -> Option<String> {
+    let lines: Vec<&str> = req.contents.split('\n').collect();
+    let first = req.buffer_line + 1; // 1-indexed
+    let last = lines.len();
+    let mut buffer: Vec<String> = lines[req.buffer_line..]
+        .iter()
+        .map(|l| l.to_string())
+        .collect();
+    // Apply from the bottom up, so earlier line numbers stay valid.
+    let mut edits: Vec<&LineEdit> = edits
+        .iter()
+        .filter(|e| e.start <= last && e.end >= first)
+        .collect();
+    edits.sort_by_key(|e| std::cmp::Reverse(e.start));
+    for e in edits {
+        let text = e.text.strip_suffix('\n').unwrap_or(&e.text);
+        let new_lines: Vec<&str> = text.split('\n').collect();
+        // The part of the edit above the command line rewrites history.
+        let skip = first.saturating_sub(e.start);
+        let start = e.start.max(first) - first;
+        let end = e.end.min(last) - first; // inclusive
+        let replaced = end + 1 - start;
+        let new_lines = new_lines.get(skip..).unwrap_or(&[]);
+        // Lines after the command line are new commands, not part of it.
+        let keep = if e.end >= last {
+            new_lines.len().min(replaced)
+        } else {
+            new_lines.len()
+        };
+        buffer.splice(start..=end, new_lines[..keep].iter().map(|l| l.to_string()));
+    }
+    let predicted = buffer.join("\n");
+    let current = lines[req.buffer_line..].join("\n");
+    let changed = predicted.trim_end() != current.trim_end() && !predicted.trim().is_empty();
+    (changed && keeps_most_of(&current, &predicted)).then_some(predicted)
+}
+
+/// Whether `predicted` keeps at least half of the characters of `current`. A
+/// prediction that throws away most of what the user typed is a different
+/// command, not an edit of it.
+fn keeps_most_of(current: &str, predicted: &str) -> bool {
+    if current.len() > MAX_DIFF_LEN || predicted.len() > MAX_DIFF_LEN {
+        return false;
+    }
+    let total = current.chars().count();
+    let kept = similar::TextDiff::from_chars(current, predicted)
+        .iter_all_changes()
+        .filter(|c| c.tag() == ChangeTag::Equal)
+        .count();
+    kept * 2 >= total
 }
 
 // ── curl child process ──────────────────────────────────────────────────────
@@ -257,15 +650,9 @@ fn curl_config_quote(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-fn spawn_request(file_contents: &str) -> Result<(KillOnDropChild, TempFiles), String> {
+fn spawn_request(req: &FileRequest) -> Result<(KillOnDropChild, TempFiles), String> {
     let token = access_token()?;
-    let line_count = file_contents.split('\n').count();
-    let last_line = file_contents.rsplit('\n').next().unwrap_or("");
-    let request = encode_request(
-        file_contents,
-        line_count - 1,
-        last_line.encode_utf16().count(),
-    );
+    let request = encode_request(req);
 
     let files = TempFiles {
         body: private_temp_path("body"),
@@ -465,30 +852,39 @@ fn push_bytes_field(buf: &mut Vec<u8>, field: u32, bytes: &[u8]) {
     buf.extend_from_slice(bytes);
 }
 
-/// A `StreamCppRequest` for one shell-script file with the caret at
-/// (`line`, `column_utf16`), both 0-indexed.
-fn encode_request(contents: &str, line: usize, column_utf16: usize) -> Vec<u8> {
+/// A `StreamCppRequest` for the shell-script file of `req`: the file with the
+/// caret and the diff history of the command line (`file_diff_histories`).
+fn encode_request(req: &FileRequest) -> Vec<u8> {
     let mut pos = Vec::new();
-    push_varint_field(&mut pos, 1, line as u64);
-    push_varint_field(&mut pos, 2, column_utf16 as u64);
+    push_varint_field(&mut pos, 1, req.caret.0 as u64);
+    push_varint_field(&mut pos, 2, req.caret.1 as u64);
 
     let mut file = Vec::new();
-    push_bytes_field(&mut file, 1, b"commands.sh");
-    push_bytes_field(&mut file, 2, contents.as_bytes());
+    push_bytes_field(&mut file, 1, FILE_PATH.as_bytes());
+    push_bytes_field(&mut file, 2, req.contents.as_bytes());
     push_bytes_field(&mut file, 3, &pos);
     push_bytes_field(&mut file, 5, b"shellscript");
-    push_varint_field(&mut file, 8, contents.split('\n').count() as u64);
-    push_varint_field(&mut file, 14, 1);
+    push_varint_field(&mut file, 8, req.contents.split('\n').count() as u64);
+    push_varint_field(&mut file, 14, req.diff_records.len() as u64 + 1);
+
+    let mut req_buf = Vec::new();
+    push_bytes_field(&mut req_buf, 1, &file);
+
+    if !req.diff_records.is_empty() {
+        let mut hist = Vec::new();
+        push_bytes_field(&mut hist, 1, FILE_PATH.as_bytes());
+        for record in &req.diff_records {
+            push_bytes_field(&mut hist, 2, record.as_bytes());
+        }
+        push_bytes_field(&mut req_buf, 7, &hist);
+    }
 
     let mut intent = Vec::new();
     push_bytes_field(&mut intent, 1, b"typing");
-
-    let mut req = Vec::new();
-    push_bytes_field(&mut req, 1, &file);
-    push_bytes_field(&mut req, 16, &intent);
-    push_varint_field(&mut req, 27, 1);
-    push_varint_field(&mut req, 28, 1);
-    req
+    push_bytes_field(&mut req_buf, 16, &intent);
+    push_varint_field(&mut req_buf, 27, 1);
+    push_varint_field(&mut req_buf, 28, 1);
+    req_buf
 }
 
 fn connect_envelope(payload: &[u8]) -> Vec<u8> {
@@ -684,27 +1080,6 @@ fn group_primary_edits(messages: &[ResponseMsg]) -> Vec<LineEdit> {
     edits
 }
 
-/// What the model added after the caret, which is at the end of the last line
-/// of `contents`. Only the edit that covers that line counts, and in its text
-/// the last line that starts with the current line. `None` when the model
-/// changes the text before the caret or only adds new lines.
-fn suggested_line(contents: &str, edits: &[LineEdit]) -> Option<String> {
-    let caret_line = contents.split('\n').count();
-    let current = contents.rsplit('\n').next()?;
-    edits
-        .iter()
-        .filter(|e| e.start <= caret_line && caret_line <= e.end)
-        .find_map(|e| {
-            e.text
-                .split('\n')
-                .rev()
-                .find_map(|line| line.strip_prefix(current))
-        })
-        .map(str::trim_end)
-        .filter(|rest| !rest.trim().is_empty())
-        .map(str::to_string)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -717,66 +1092,240 @@ mod tests {
         }
     }
 
-    #[test]
-    fn file_contents_puts_help_above_history_as_comments() {
-        let ctx = RequestContext {
+    fn ctx(history: &[&str], buffer: &str, cursor: usize) -> RequestContext {
+        RequestContext {
             cwd: "/tmp".into(),
-            help: Some((
-                "browse session --help".into(),
-                "USAGE\n  browse session <subcommand>\n\n  new   Create a session\n".into(),
-            )),
-            history: vec!["ls".into()],
-            buffer: "browse session n".into(),
-        };
+            sections: Vec::new(),
+            history: history.iter().map(|h| h.to_string()).collect(),
+            buffer: buffer.into(),
+            cursor,
+            edits: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn file_puts_sections_above_history_as_comments() {
+        let mut c = ctx(&["ls"], "browse session n", 16);
+        c.sections = vec![ContextSection {
+            title: "browse session --help".into(),
+            text: "USAGE\n  browse session <subcommand>\n\n  new   Create a session\n  old   Not sent\n"
+                .into(),
+            max_lines: 3,
+        }];
+        let req = FileRequest::new(&c);
         assert_eq!(
-            file_contents(&ctx),
+            req.contents,
             "# cwd: /tmp\n# browse session --help:\n#   USAGE\n#     browse session <subcommand>\n#     new   Create a session\nls\nbrowse session n"
         );
+        assert_eq!(req.buffer_line, 6);
+        assert_eq!(req.caret, (6, 16));
     }
 
     #[test]
-    fn suggested_line_continues_last_line() {
-        let contents = "# cwd: /tmp\nls -la\ngit sta";
-        let edits = [edit(3, 3, "git status --short\n")];
+    fn caret_follows_the_cursor_in_a_multiline_buffer() {
+        let req = FileRequest::new(&ctx(&["ls"], "echo é\nfor x in y", 9));
+        // `# cwd`, `ls`, then the buffer on lines 2 and 3.
+        assert_eq!(req.buffer_line, 2);
+        assert_eq!(req.caret, (3, 1));
+    }
+
+    #[test]
+    fn diff_records_number_the_lines_of_the_file() {
+        let mut c = ctx(&["ls"], "git status", 10);
+        c.edits = vec![BufferEdit {
+            before: "git stauts".into(),
+            after: "git status".into(),
+        }];
+        let req = FileRequest::new(&c);
+        assert_eq!(req.diff_records, vec!["3-|git stauts\n3+|git status\n"]);
+    }
+
+    fn predict(history: &[&str], buffer: &str, edits: &[LineEdit]) -> Option<String> {
+        predicted_buffer(
+            &FileRequest::new(&ctx(history, buffer, buffer.len())),
+            edits,
+        )
+    }
+
+    #[test]
+    fn prediction_continues_the_line() {
         assert_eq!(
-            suggested_line(contents, &edits).as_deref(),
-            Some("tus --short")
+            predict(
+                &["ls -la"],
+                "git sta",
+                &[edit(3, 3, "git status --short\n")]
+            )
+            .as_deref(),
+            Some("git status --short")
         );
     }
 
     #[test]
-    fn suggested_line_rejects_edit_before_caret() {
-        let contents = "ls\ngit sta";
+    fn prediction_can_replace_and_delete_before_the_caret() {
         assert_eq!(
-            suggested_line(contents, &[edit(2, 2, "gti status\n")]),
+            predict(&["ls"], "gti status", &[edit(3, 3, "git status\n")]).as_deref(),
+            Some("git status")
+        );
+        assert_eq!(
+            predict(
+                &["ls"],
+                "git commit -m \"wip\" --amend",
+                &[edit(3, 3, "git commit --amend\n")]
+            )
+            .as_deref(),
+            Some("git commit --amend")
+        );
+    }
+
+    #[test]
+    fn prediction_ignores_history_edits_and_new_lines_after() {
+        assert_eq!(predict(&["ls"], "git sta", &[edit(2, 2, "ls -la\n")]), None);
+        assert_eq!(
+            predict(&["ls"], "git status", &[edit(4, 3, "git push\n")]),
             None
         );
-        assert_eq!(suggested_line(contents, &[edit(1, 1, "ls -la\n")]), None);
-    }
-
-    #[test]
-    fn suggested_line_allows_rewritten_history_in_same_edit() {
-        let contents = "ls\ngit sta";
         assert_eq!(
-            suggested_line(contents, &[edit(1, 2, "ls -la\ngit status\n")]).as_deref(),
-            Some("tus")
+            predict(
+                &["ls"],
+                "git status",
+                &[edit(3, 3, "git status -s\ngit push\n")]
+            )
+            .as_deref(),
+            Some("git status -s")
+        );
+        assert_eq!(
+            predict(&["ls"], "git sta", &[edit(2, 3, "ls -la\ngit status\n")]).as_deref(),
+            Some("git status")
         );
     }
 
     #[test]
-    fn suggested_line_ignores_new_lines_after() {
-        let contents = "ls\ngit status";
-        assert_eq!(suggested_line(contents, &[edit(3, 2, "git push\n")]), None);
+    fn prediction_that_drops_most_of_the_line_is_rejected() {
         assert_eq!(
-            suggested_line(contents, &[edit(2, 2, "git status -s\ngit push\n")]).as_deref(),
-            Some(" -s")
+            predict(&["ls"], "docker compose up", &[edit(3, 3, "ls -la\n")]),
+            None
         );
     }
 
     #[test]
-    fn history_context_keeps_recent_unique_commands() {
+    fn prediction_stays_while_the_user_types_toward_it() {
+        let tab = CursorTab {
+            prediction: Some(Prediction {
+                base: "git commit -m \"wip\"".into(),
+                line: "git commit -m \"fix\"".into(),
+            }),
+            ..CursorTab::default()
+        };
+        assert!(tab.prediction_for("git commit -m \"wip\"").is_some());
+        // Deleted part of "wip", as the prediction does.
+        assert!(tab.prediction_for("git commit -m \"\"").is_some());
+        assert!(tab.prediction_for("git commit -m \"f\"").is_some());
+        // Typed something else.
+        assert!(tab.prediction_for("git commit -m \"wipe\"").is_none());
+        assert!(tab.prediction_for("git commit -m \"fix\"").is_none());
+    }
+
+    #[test]
+    fn diff_segments_show_changed_words() {
+        use ChangeTag::*;
+        let seg = |t: ChangeTag, s: &str| (t, s.to_string());
+        assert_eq!(
+            diff_segments("git commit -m \"wip\"", "git commit -m \"fix: parser\""),
+            vec![
+                seg(Equal, "git commit -m \""),
+                seg(Delete, "wip"),
+                seg(Insert, "fix: parser"),
+                seg(Equal, "\""),
+            ]
+        );
+        assert_eq!(
+            diff_segments("gti status", "git status"),
+            vec![
+                seg(Equal, "g"),
+                seg(Delete, "ti"),
+                seg(Insert, "it"),
+                seg(Equal, " status")
+            ]
+        );
+        assert_eq!(
+            diff_segments("ls -la", "ls"),
+            vec![seg(Equal, "ls"), seg(Delete, " -la")]
+        );
+    }
+
+    #[test]
+    fn cursor_goes_after_the_last_change() {
+        assert_eq!(cursor_after_accept("gti status", "git status"), 3);
+        assert_eq!(cursor_after_accept("ls", "ls -la"), 6);
+        assert_eq!(cursor_after_accept("ls -la /tmp", "ls /tmp"), 3);
+    }
+
+    #[test]
+    fn appended_text_needs_the_cursor_at_the_end() {
+        assert_eq!(appended_text("git st", 6, "git status"), Some("atus"));
+        assert_eq!(appended_text("git st", 3, "git status"), None);
+        assert_eq!(appended_text("gti", 3, "git"), None);
+    }
+
+    #[test]
+    fn edit_history_groups_typing_in_one_place() {
+        let mut h = EditHistory::default();
+        for b in ["git", "git ", "git s", "git st"] {
+            h.observe(b);
+        }
+        assert_eq!(
+            h.records(),
+            [BufferEdit {
+                before: "git".into(),
+                after: "git st".into()
+            }]
+        );
+        // An edit at the start is a new record.
+        h.observe("sgit st");
+        assert_eq!(h.records().len(), 2);
+        assert_eq!(h.records()[1].before, "git st");
+    }
+
+    #[test]
+    fn edit_history_splits_a_rename_in_the_middle_from_typing() {
+        let mut h = EditHistory::default();
+        let mut line = String::new();
+        h.observe(&line);
+        for c in "run --name web -v web:/d".chars() {
+            line.push(c);
+            h.observe(&line);
+        }
+        // Move back after "web" and change it to "api".
+        for b in [
+            "run --name we -v web:/d",
+            "run --name w -v web:/d",
+            "run --name  -v web:/d",
+            "run --name a -v web:/d",
+            "run --name ap -v web:/d",
+            "run --name api -v web:/d",
+        ] {
+            h.observe(b);
+        }
+        assert_eq!(
+            h.records(),
+            [
+                BufferEdit {
+                    before: "".into(),
+                    after: "run --name web -v web:/d".into()
+                },
+                BufferEdit {
+                    before: "run --name web -v web:/d".into(),
+                    after: "run --name api -v web:/d".into()
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn history_context_keeps_related_and_recent_unique_commands() {
         let long = "x".repeat(MAX_HISTORY_LINE_LEN + 1);
         let cmds = [
+            "git log --oneline",
             "ls",
             "git status",
             "a\nb",
@@ -784,21 +1333,17 @@ mod tests {
             "ls",
             "git status",
         ];
-        assert_eq!(history_context(cmds.into_iter()), vec!["ls", "git status"]);
-    }
-
-    #[test]
-    fn suggestion_follows_typed_prefix() {
-        let tab = CursorTab {
-            suggested_line: Some("git status --short".into()),
-            ..CursorTab::default()
-        };
         assert_eq!(
-            tab.suggestion_for("git st").as_deref(),
-            Some("atus --short")
+            history_context(cmds.into_iter(), "ls -"),
+            vec!["git log --oneline", "ls", "git status"]
         );
-        assert_eq!(tab.suggestion_for("git status --short"), None);
-        assert_eq!(tab.suggestion_for("git log"), None);
+        let many: Vec<String> = (0..20).map(|i| format!("echo {i}")).collect();
+        let cmds: Vec<&str> = std::iter::once("git log --oneline")
+            .chain(many.iter().map(String::as_str))
+            .collect();
+        let ctx = history_context(cmds.into_iter(), "git ");
+        assert_eq!(ctx.first().map(String::as_str), Some("git log --oneline"));
+        assert_eq!(ctx.len(), 1 + HISTORY_CONTEXT_LINES);
     }
 
     #[test]
@@ -863,28 +1408,93 @@ mod tests {
         assert_eq!(c.len(), 8 + 2);
     }
 
-    /// Live request against Cursor. Run with
-    /// `cargo test --lib cursor_tab::tests::live -- --ignored --nocapture`.
-    #[test]
-    #[ignore]
-    fn live() {
+    fn run_live(c: RequestContext) -> Option<Prediction> {
         let mut tab = CursorTab::default();
-        tab.start(RequestContext {
-            cwd: "/Users/me/project".into(),
-            help: None,
-            history: vec![
-                "cd project".into(),
-                "git status".into(),
-                "git add -A".into(),
-            ],
-            buffer: "git commit -m".into(),
-        });
+        tab.start(c);
         let started = Instant::now();
         while tab.pending.is_some() && started.elapsed() < Duration::from_secs(6) {
             tab.poll();
             std::thread::sleep(Duration::from_millis(20));
         }
-        println!("{:?} in {:?}", tab.suggested_line, started.elapsed());
-        assert!(tab.suggested_line.is_some());
+        println!(
+            "  -> {:?} in {:?}",
+            tab.prediction.as_ref().map(|p| &p.line),
+            started.elapsed()
+        );
+        tab.prediction
+    }
+
+    /// Live requests against Cursor. Run with
+    /// `cargo test --lib cursor_tab::tests::live -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn live() {
+        println!("append:");
+        let append = run_live(ctx(
+            &["cd project", "git status", "git add -A"],
+            "git commit -m",
+            13,
+        ));
+
+        println!("typo before the caret:");
+        run_live(ctx(
+            &["git status", "git log --oneline"],
+            "gti push origin main",
+            20,
+        ));
+
+        println!("rename from the edit history:");
+        let mut c = ctx(
+            &["ls"],
+            "docker run --name web -v web-data:/data web-image",
+            16,
+        );
+        c.edits = vec![BufferEdit {
+            before: "docker run --name api -v web-data:/data web-image".into(),
+            after: "docker run --name web -v web-data:/data web-image".into(),
+        }];
+        c.buffer = "docker run --name api -v api-data:/data api-image".into();
+        c.edits = vec![BufferEdit {
+            before: "docker run --name web -v web-data:/data web-image".into(),
+            after: "docker run --name api -v web-data:/data web-image".into(),
+        }];
+        c.buffer = "docker run --name api -v web-data:/data web-image".into();
+        c.cursor = 21;
+        run_live(c);
+
+        for (label, records) in [
+            ("rename, with the typing record:", 2usize),
+            ("rename, last record only:", 1),
+        ] {
+            println!("{label}");
+            let all = vec![
+                BufferEdit {
+                    before: String::new(),
+                    after: "docker run --name web -v web-data:/data web-image".into(),
+                },
+                BufferEdit {
+                    before: "docker run --name web -v web-data:/data web-image".into(),
+                    after: "docker run --name api -v web-data:/data web-image".into(),
+                },
+            ];
+            let mut c = ctx(
+                &["git status", "ls"],
+                "docker run --name api -v web-data:/data web-image",
+                21,
+            );
+            c.edits = all[all.len() - records..].to_vec();
+            run_live(c);
+        }
+
+        println!("clipboard history section:");
+        let mut c = ctx(&["git fetch", "git branch -a"], "git checkout ", 13);
+        c.sections = vec![ContextSection {
+            title: "clipboard history (newest first)".into(),
+            text: "feat/lazy-help-completion\nhttps://github.com/cursortab/cursortab.nvim".into(),
+            max_lines: 10,
+        }];
+        run_live(c);
+
+        assert!(append.is_some());
     }
 }

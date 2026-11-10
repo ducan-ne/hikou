@@ -4,6 +4,7 @@ pub mod lexer;
 #[cfg(test)]
 mod lexer_tests;
 pub mod quoting;
+pub mod smart_select;
 
 pub use command_acceptance::*;
 pub use dparser::*;

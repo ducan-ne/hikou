@@ -12,6 +12,8 @@ This document provides a simplified developer guide for [flyline](.), a Bash plu
 - **[crates/flybuffer](crates/flybuffer)**: Text state management, cursor movements, and undo/redo stacks.
 - **[crates/flycomp](crates/flycomp)**: Vendored `--help` and man page parser (from HalFrgrd/flycomp). Help texts for its tests live in `crates/flycomp/tests/help_texts/`.
 - **[src/completions/help_comp.rs](src/completions/help_comp.rs)**: Lazy completions from `--help` for commands without a compspec, cached per subcommand path. Also gives the help context for Cursor Tab.
+- **[src/cursor_tab.rs](src/cursor_tab.rs)**: Cursor Tab next-edit predictions (Cursor `StreamCpp` over curl): the request file with context comment sections, the edit diff history, and the predicted command line. The app shows appends as ghost text and other edits as an inline diff (`write_buffer_with_edit_prediction` in `src/app/ui.rs`).
+- **[src/clipboard_history.rs](src/clipboard_history.rs)**: Background clipboard reader and the filtered clipboard history used as Cursor Tab context.
 
 ## Useful Commands
 ```bash

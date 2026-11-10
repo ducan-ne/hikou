@@ -78,6 +78,21 @@ pub fn find_alias(cmd: &str) -> Option<String> {
     None
 }
 
+/// The source of shell function `name` (`command -V name`).
+pub fn get_function_body(name: &str) -> Option<String> {
+    let _guard = super::symbols::BASH_LOCK.lock();
+    let name_c_str = std::ffi::CString::new(name).ok()?;
+    let (_, output) = with_redirected_stdout(|| unsafe {
+        bash_symbols::describe_command(
+            name_c_str.as_ptr(),
+            bash_symbols::CDescFlag::ShortDesc as c_int,
+        )
+    });
+    // The first line is "<name> is a function".
+    let (_, body) = output.split_once('\n')?;
+    (!body.trim().is_empty()).then(|| body.to_string())
+}
+
 fn get_command_info_uncached(cmd: &str) -> CommandWordInfo {
     let _guard = super::symbols::BASH_LOCK.lock();
     // If the command word looks like a filename (contains '/' or starts with

@@ -20,7 +20,8 @@ fn detect_format(help: &str) -> HelpFormat {
 
     let has_usage = help.contains("Usage:") || help.contains("USAGE") || help.contains("Usage of ");
 
-    let has_commands_section = help.lines().any(|l| {
+    let lines: Vec<&str> = help.lines().collect();
+    let has_commands_section = lines.iter().enumerate().any(|(i, l)| {
         let trimmed = l.trim();
         let lower = trimmed.to_lowercase();
         trimmed == "Commands:"
@@ -35,6 +36,7 @@ fn detect_format(help: &str) -> HelpFormat {
                         .chars()
                         .all(|c| c.is_uppercase() || c.is_whitespace() || c == '-')
                         && !trimmed.is_empty())))
+            || (is_command_list_header(trimmed) && looks_like_command_list(&lines, i + 1))
     });
 
     let has_positional = help.lines().any(|l| {
@@ -113,12 +115,48 @@ fn strip_ansi(s: &str) -> String {
     result
 }
 
+/// Removes the indent that all lines share, and indents the entries of
+/// sections whose entries start at the same column as their `Header:`:
+///
+/// ```text
+///     Logs:
+///     logs [id]   Show recent logs
+/// ```
+///
+/// The parsers expect section headers at column 0 and entries below them.
+fn normalize_layout(help: &str) -> String {
+    let lines: Vec<&str> = help.lines().collect();
+    let common = lines
+        .iter()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| indent_of(l))
+        .min()
+        .unwrap_or(0);
+    let mut out = String::with_capacity(help.len());
+    let mut in_flat_section = false;
+    for line in &lines {
+        let line = line.get(common..).unwrap_or("").trim_end();
+        if line.is_empty() {
+            in_flat_section = false;
+        } else if indent_of(line) == 0 && line.ends_with(':') && !line.contains("  ") {
+            in_flat_section = true;
+        } else if in_flat_section && indent_of(line) == 0 {
+            out.push_str("  ");
+        } else {
+            in_flat_section = false;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
 /// Parse a `--help` string into a [`Command`] with the best fidelity possible.
 ///
 /// The function auto-detects whether the string was produced by clap,
 /// Python argparse, or an unknown tool, and dispatches accordingly.
 pub fn parse_help(help: &str) -> Command {
-    let clean_help = strip_ansi(help);
+    let clean_help = normalize_layout(&strip_ansi(help));
 
     let mut cmd = match detect_format(&clean_help) {
         HelpFormat::Clap => parse_help_clap(&clean_help),
@@ -454,6 +492,54 @@ fn is_all_caps_header(line: &str) -> bool {
             .all(|c| c.is_uppercase() || c.is_whitespace() || c == '-' || c == ':')
 }
 
+/// The words that start every entry of the command list from `start`, when
+/// a command name follows them: `tool start  Start it` / `tool stop  Stop it`
+/// (yargs) gives `tool`, and `tool mcp add  Add` / `tool mcp list  List`
+/// gives `tool mcp`.
+fn program_name_prefix(lines: &[&str], start: usize) -> Option<String> {
+    let mut entry_indent = None;
+    let mut entries: Vec<Vec<&str>> = Vec::new();
+    for line in lines.iter().skip(start) {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let indent = indent_of(line);
+        if indent == 0 {
+            break;
+        }
+        if indent != *entry_indent.get_or_insert(indent)
+            || trimmed.starts_with('<')
+            || trimmed.starts_with('[')
+        {
+            // Description continuations and wrapped usage.
+            continue;
+        }
+        let names = trimmed.split("  ").next().unwrap_or(trimmed);
+        entries.push(names.split_whitespace().collect());
+    }
+    let (first, rest) = entries.split_first().filter(|_| entries.len() >= 2)?;
+    let mut shared = first.len();
+    for words in rest {
+        shared = first
+            .iter()
+            .zip(words)
+            .take_while(|(a, b)| a == b)
+            .count()
+            .min(shared);
+    }
+    let mut prefix = &first[..shared];
+    // Every entry needs a command name or a default `[query..]` after the
+    // prefix; a whole entry is not a prefix.
+    while let Some((last, head)) = prefix.split_last() {
+        if is_valid_subcommand_name(last) && entries.iter().all(|e| e.len() > prefix.len()) {
+            break;
+        }
+        prefix = head;
+    }
+    (!prefix.is_empty()).then(|| prefix.join(" "))
+}
+
 /// Whether `trimmed` can head a section of subcommands that is not named
 /// "commands", like `SETUP:` or `Management:`. Sections that hold prose,
 /// flags or examples are excluded.
@@ -480,12 +566,18 @@ fn is_command_list_header(trimmed: &str) -> bool {
         "flag",
         "argument",
         "args",
+        "positional",
         "parameter",
         "default",
         "version",
+        "names",
     ];
     let header = trimmed.trim_end_matches(':');
-    let is_header_shape = (trimmed.ends_with(':') || is_all_caps_header(trimmed))
+    // `Core commands` or `Generator & tooling`: a short title in sentence case.
+    let is_title = header.chars().next().is_some_and(char::is_uppercase)
+        && !header.contains("  ")
+        && !header.ends_with(['.', ',', ';']);
+    let is_header_shape = (trimmed.ends_with(':') || is_all_caps_header(trimmed) || is_title)
         && !header.is_empty()
         && header.split_whitespace().count() <= 4
         && header.chars().next().is_some_and(char::is_alphabetic);
@@ -500,6 +592,10 @@ fn looks_like_command_list(lines: &[&str], start: usize) -> bool {
     let mut entries = 0;
     for line in lines.iter().skip(start) {
         if line.trim().is_empty() {
+            // Prose after the list, like `For more help: tool <command> --help`.
+            if entries >= 2 {
+                break;
+            }
             continue;
         }
         let indent = indent_of(line);
@@ -517,7 +613,11 @@ fn looks_like_command_list(lines: &[&str], start: usize) -> bool {
         let name = trimmed.split_whitespace().next().unwrap_or("");
         let starts_lowercase = name.chars().next().is_some_and(|c| c.is_ascii_lowercase());
         let has_desc = trimmed.contains("  ") || split_entry_usage(trimmed).2.is_some();
-        if !starts_lowercase || !is_valid_subcommand_name(name) || !has_desc {
+        // `npm install -g tool   # npm` is a shell example, not an entry.
+        let is_shell_example = trimmed
+            .split_once("  ")
+            .is_some_and(|(_, rest)| rest.trim_start().starts_with('#'));
+        if !starts_lowercase || !is_valid_subcommand_name(name) || !has_desc || is_shell_example {
             return false;
         }
         entries += 1;
@@ -1173,6 +1273,12 @@ pub fn parse_help_clap(help: &str) -> Command {
             // Path of the subcommand that the last entry made. Flags indented
             // under an entry belong to it.
             let mut entry_leaf: Option<Vec<String>> = None;
+            // yargs writes the program name before each command.
+            let program_prefix = program_name_prefix(&lines, i).filter(|prefix| {
+                cmd.name
+                    .as_deref()
+                    .is_none_or(|name| name.rsplit('/').next() == prefix.split_whitespace().next())
+            });
 
             while i < lines.len() {
                 let line = lines[i];
@@ -1217,6 +1323,9 @@ pub fn parse_help_clap(help: &str) -> Command {
                         || t.contains("flags")
                         || t.contains("usage:")
                         || is_all_caps_header(line.trim())
+                        || (t.ends_with(':')
+                            && !is_command_list_header(line.trim())
+                            && !looks_like_command_list(&lines, i + 1))
                     {
                         break;
                     }
@@ -1251,6 +1360,10 @@ pub fn parse_help_clap(help: &str) -> Command {
                     continue;
                 }
                 let trimmed_line = line.trim();
+                let trimmed_line = program_prefix
+                    .as_ref()
+                    .and_then(|p| trimmed_line.strip_prefix(&format!("{p} ")))
+                    .map_or(trimmed_line, str::trim_start);
                 let mut parts = trimmed_line.splitn(2, "  ");
                 let mut sub_names_part = parts.next().unwrap_or("").trim();
                 let mut sub_desc = parts.next().map(|s| s.trim().to_string());
@@ -3841,6 +3954,142 @@ Commands:
         for name in ["add", "add-from-claude-desktop", "add-json", "get", "list"] {
             assert!(subs.contains(&name), "missing {name}: {subs:?}");
         }
+    }
+
+    #[test]
+    fn test_chrome_devtools_help_program_name_before_each_command() {
+        // yargs: `  chrome-devtools start   Start or restart chrome-devtools-mcp`
+        let cmd = parse_test_help("chrome_devtools");
+        let subs = subcommand_names(&cmd);
+        assert!(!subs.contains(&"chrome-devtools"), "{subs:?}");
+        for name in [
+            "start",
+            "status",
+            "stop",
+            "click",
+            "close_page",
+            "evaluate_script",
+        ] {
+            assert!(subs.contains(&name), "missing {name}: {subs:?}");
+        }
+        assert_eq!(
+            subcommand_by_name(&cmd, "start").and_then(|s| s.description.as_deref()),
+            Some("Start or restart chrome-devtools-mcp")
+        );
+    }
+
+    #[test]
+    fn test_title_case_command_headers() {
+        // `Commands` and `Core commands` headers have no colon.
+        let auggie = parse_test_help("auggie");
+        let subs = subcommand_names(&auggie);
+        for name in ["login", "session", "mcp", "tools"] {
+            assert!(subs.contains(&name), "auggie: missing {name}: {subs:?}");
+        }
+        assert!(
+            !subs
+                .iter()
+                .any(|s| s.starts_with('-') || s.starts_with('[')),
+            "{subs:?}"
+        );
+
+        let mcporter = parse_test_help("mcporter");
+        let subs = subcommand_names(&mcporter);
+        for name in [
+            "list",
+            "call",
+            "generate-cli",
+            "emit-ts",
+            "config",
+            "daemon",
+            "serve",
+        ] {
+            assert!(subs.contains(&name), "mcporter: missing {name}: {subs:?}");
+        }
+        assert!(!subs.contains(&"usage"), "{subs:?}");
+    }
+
+    #[test]
+    fn test_command_lists_with_examples_and_defaults() {
+        // An `Example:` section after `Commands:` ends the list.
+        let ccr = parse_test_help("ccr");
+        let subs = subcommand_names(&ccr);
+        assert!(
+            subs.contains(&"start") && subs.contains(&"code"),
+            "{subs:?}"
+        );
+        assert!(!subs.contains(&"ccr"), "ccr: {subs:?}");
+
+        // yargs lists `gemini mcp`, and the default `gemini [query..]`.
+        let gemini = parse_test_help("gemini");
+        let subs = subcommand_names(&gemini);
+        for name in ["mcp", "extensions", "skills", "hooks", "gemma"] {
+            assert!(subs.contains(&name), "gemini: missing {name}: {subs:?}");
+        }
+        // `query` is in the `Positionals:` section after the list.
+        for name in ["gemini", "query"] {
+            assert!(!subs.contains(&name), "gemini: {subs:?}");
+        }
+
+        // `pi <command> --help` is not a command; tool names are not commands.
+        let pi = parse_test_help("pi");
+        let subs = subcommand_names(&pi);
+        for name in ["install", "remove", "update", "list", "config", "auth"] {
+            assert!(subs.contains(&name), "pi: missing {name}: {subs:?}");
+        }
+        for name in ["pi", "bash", "read"] {
+            assert!(!subs.contains(&name), "pi: {subs:?}");
+        }
+
+        // Shell lines with `# comments` in an `Install:` section are examples.
+        let agent_browser = parse_test_help("agent-browser");
+        let subs = subcommand_names(&agent_browser);
+        assert!(subs.contains(&"open"), "{subs:?}");
+        for name in ["npm", "brew", "agent-browser"] {
+            assert!(!subs.contains(&name), "agent-browser: {subs:?}");
+        }
+    }
+
+    #[test]
+    fn test_all_caps_subcommands_with_aliases() {
+        // `upgrade, update` is a name with an alias in a `SUBCOMMANDS` list.
+        let cmd = parse_test_help("opencode");
+        let subs = subcommand_names(&cmd);
+        for name in [
+            "upgrade",
+            "uninstall",
+            "acp",
+            "mcp",
+            "run",
+            "session",
+            "serve",
+        ] {
+            assert!(subs.contains(&name), "opencode: missing {name}: {subs:?}");
+        }
+    }
+
+    #[test]
+    fn test_yargs_nested_command_prefix() {
+        // yargs writes the whole path before each command of `gemini mcp`.
+        let cmd = parse_test_help("gemini_mcp");
+        let subs = subcommand_names(&cmd);
+        assert_eq!(subs, ["add", "remove", "list", "enable", "disable"]);
+    }
+
+    #[test]
+    fn test_flat_indented_sections() {
+        // bm2 indents the whole text, and entries start at the column of
+        // their `Logs:` header.
+        let cmd = parse_test_help("bm2");
+        let subs = subcommand_names(&cmd);
+        for name in ["start", "stop", "logs", "flush", "monit", "deploy", "env"] {
+            assert!(subs.contains(&name), "bm2: missing {name}: {subs:?}");
+        }
+        let start = subcommand_by_name(&cmd, "start").unwrap();
+        assert_eq!(
+            start.description.as_deref(),
+            Some("Start a process or ecosystem config")
+        );
     }
 
     #[test]

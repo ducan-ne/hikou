@@ -170,6 +170,12 @@ pub enum PaletteStyleKind {
     SecondaryText,
     #[strum(message = "Style for inline history suggestions shown after the cursor")]
     InlineSuggestion,
+    #[strum(message = "Style for text that a Cursor Tab edit prediction inserts")]
+    PredictionInsert,
+    #[strum(message = "Style for text that a Cursor Tab edit prediction deletes")]
+    PredictionDelete,
+    #[strum(message = "Style for the key hint after a Cursor Tab edit prediction")]
+    PredictionHint,
     #[strum(message = "Style for tutorial hint text")]
     TutorialHint,
     #[strum(message = "Highlight style for characters matched by fuzzy search")]
@@ -227,6 +233,9 @@ pub struct Palette {
     double_quoted_text: Style,
     secondary_text: Style,
     inline_suggestion: Style,
+    prediction_insert: Style,
+    prediction_delete: Style,
+    prediction_hint: Style,
     tutorial_hint: Style,
     matching_char: Style,
     opening_and_closing_pair: Style,
@@ -272,6 +281,18 @@ impl Palette {
 
     pub fn inline_suggestion(&self) -> Style {
         self.inline_suggestion
+    }
+
+    pub fn prediction_insert(&self) -> Style {
+        self.prediction_insert
+    }
+
+    pub fn prediction_delete(&self) -> Style {
+        self.prediction_delete
+    }
+
+    pub fn prediction_hint(&self) -> Style {
+        self.prediction_hint
     }
 
     pub fn tutorial_hint(&self) -> Style {
@@ -359,6 +380,9 @@ impl Palette {
             PaletteStyleKind::DoubleQuotedText => self.double_quoted_text = style,
             PaletteStyleKind::SecondaryText => self.secondary_text = style,
             PaletteStyleKind::InlineSuggestion => self.inline_suggestion = style,
+            PaletteStyleKind::PredictionInsert => self.prediction_insert = style,
+            PaletteStyleKind::PredictionDelete => self.prediction_delete = style,
+            PaletteStyleKind::PredictionHint => self.prediction_hint = style,
             PaletteStyleKind::TutorialHint => self.tutorial_hint = style,
             PaletteStyleKind::MatchingChar => self.matching_char = style,
             PaletteStyleKind::OpeningAndClosingPair => self.opening_and_closing_pair = style,
@@ -394,6 +418,18 @@ impl Palette {
             double_quoted_text: Style::default().fg(Color::Magenta),
             secondary_text: Style::default().add_modifier(Modifier::DIM),
             inline_suggestion: Style::default().add_modifier(Modifier::DIM),
+            // GitHub dark diff colours: word highlights of additions and
+            // deletions, and the `<kbd>` look for the key hint.
+            prediction_insert: Style::default()
+                .fg(Color::Rgb(0xaf, 0xf5, 0xb4))
+                .bg(Color::Rgb(0x1a, 0x4a, 0x29)),
+            prediction_delete: Style::default()
+                .fg(Color::Rgb(0xff, 0xdc, 0xd7))
+                .bg(Color::Rgb(0x6b, 0x2b, 0x2b))
+                .add_modifier(Modifier::CROSSED_OUT),
+            prediction_hint: Style::default()
+                .fg(Color::Rgb(0xd1, 0xd9, 0xe0))
+                .bg(Color::Rgb(0x2a, 0x31, 0x3c)),
             tutorial_hint: Style::default().add_modifier(Modifier::BOLD),
             matching_char: Style::default()
                 .fg(Color::Green)
@@ -418,9 +454,8 @@ impl Palette {
                 .add_modifier(Modifier::BOLD),
             markdown_code: Style::default().add_modifier(Modifier::DIM),
             key_sequence_style: Style::default().add_modifier(Modifier::DIM),
-            selected_text: Style::default()
-                .fg(Color::White)
-                .bg(Color::Rgb(255, 152, 152)),
+            // VS Code Dark+ selection blue; text keeps its syntax colour.
+            selected_text: Style::default().bg(Color::Rgb(0x26, 0x4f, 0x78)),
             bash_reserved: Style::default()
                 .fg(Color::Yellow)
                 .add_modifier(Modifier::BOLD),
@@ -449,6 +484,18 @@ impl Palette {
             double_quoted_text: Style::default().fg(Color::Magenta),
             secondary_text: Style::default(),
             inline_suggestion: Style::default(),
+            // GitHub light diff colours: word highlights of additions and
+            // deletions, and the `<kbd>` look for the key hint.
+            prediction_insert: Style::default()
+                .fg(Color::Rgb(0x1f, 0x23, 0x28))
+                .bg(Color::Rgb(0xac, 0xee, 0xbb)),
+            prediction_delete: Style::default()
+                .fg(Color::Rgb(0x82, 0x07, 0x1e))
+                .bg(Color::Rgb(0xff, 0xce, 0xcb))
+                .add_modifier(Modifier::CROSSED_OUT),
+            prediction_hint: Style::default()
+                .fg(Color::Rgb(0x59, 0x63, 0x6e))
+                .bg(Color::Rgb(0xea, 0xee, 0xf2)),
             tutorial_hint: Style::default().add_modifier(Modifier::BOLD),
             matching_char: Style::default()
                 .fg(Color::Blue)
@@ -472,9 +519,8 @@ impl Palette {
                 .add_modifier(Modifier::BOLD),
             markdown_code: Style::default().add_modifier(Modifier::DIM),
             key_sequence_style: Style::default().fg(Color::DarkGray),
-            selected_text: Style::default()
-                .fg(Color::White)
-                .bg(Color::Rgb(255, 102, 102)),
+            // VS Code Light+ selection blue; text keeps its syntax colour.
+            selected_text: Style::default().bg(Color::Rgb(0xad, 0xd6, 0xff)),
             bash_reserved: Style::default()
                 .fg(Color::Blue)
                 .add_modifier(Modifier::BOLD),

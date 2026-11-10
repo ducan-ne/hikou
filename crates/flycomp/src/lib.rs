@@ -37,17 +37,21 @@ pub fn reset_stats() {
 }
 
 /// macOS Seatbelt profile for help runs: no network and no file writes,
-/// except to the terminal and `/dev/null`.
-const MACOS_SANDBOX_PROFILE: &str = r#"(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (literal "/dev/null") (literal "/dev/dtracehelper") (regex #"^/dev/tty") (regex #"^/dev/fd/"))"#;
+/// except to the terminal, `/dev/null` and the scratch directory of the run.
+const MACOS_SANDBOX_PROFILE: &str = r#"(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (literal "/dev/null") (literal "/dev/dtracehelper") (regex #"^/dev/tty") (regex #"^/dev/fd/") (subpath (param "SCRATCH")))"#;
 const MACOS_SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 
 /// The program and arguments that run a command in a sandbox, when this
-/// system has one: bubblewrap on Linux, `sandbox-exec` on macOS.
-fn sandbox_argv() -> Option<Vec<String>> {
+/// system has one: bubblewrap on Linux, `sandbox-exec` on macOS. The command
+/// can write only to `scratch`.
+fn sandbox_argv(scratch: &std::path::Path) -> Option<Vec<String>> {
+    let scratch = scratch.to_string_lossy().to_string();
     if cfg!(target_os = "macos") {
         return std::path::Path::new(MACOS_SANDBOX_EXEC).exists().then(|| {
             vec![
                 MACOS_SANDBOX_EXEC.to_string(),
+                "-D".to_string(),
+                format!("SCRATCH={scratch}"),
                 "-p".to_string(),
                 MACOS_SANDBOX_PROFILE.to_string(),
             ]
@@ -61,28 +65,28 @@ fn sandbox_argv() -> Option<Vec<String>> {
         .spawn()
         .ok()?;
     let _ = child.wait();
-    Some(
-        [
-            "bwrap",
-            "--ro-bind",
-            "/",
-            "/",
-            "--dev",
-            "/dev",
-            "--proc",
-            "/proc",
-            "--tmpfs",
-            "/tmp",
-            "--unshare-all",
-            "--",
-        ]
-        .map(str::to_string)
-        .to_vec(),
-    )
+    let mut argv: Vec<String> = [
+        "bwrap",
+        "--ro-bind",
+        "/",
+        "/",
+        "--dev",
+        "/dev",
+        "--proc",
+        "/proc",
+        "--tmpfs",
+        "/tmp",
+        "--unshare-all",
+        "--bind",
+    ]
+    .map(str::to_string)
+    .to_vec();
+    argv.extend([scratch.clone(), scratch, "--".to_string()]);
+    Some(argv)
 }
 
 pub fn is_sandboxing_available() -> Option<String> {
-    sandbox_argv().map(|argv| argv.join(" "))
+    sandbox_argv(&std::env::temp_dir()).map(|argv| argv.join(" "))
 }
 
 mod bash_with_descriptions;
@@ -2417,16 +2421,124 @@ fn find_subcommand_mut<'a>(root: &'a mut Command, path: &[String]) -> Option<&'a
     Some(current)
 }
 
+const SCRATCH_PREFIX: &str = "flycomp-help-";
+
+/// Removes scratch directories that a killed help run left behind (e.g. when
+/// the user cancels the completion). Help runs time out after seconds, so a
+/// directory older than 10 minutes is not in use.
+fn remove_stale_scratch_dirs() {
+    const STALE: std::time::Duration = std::time::Duration::from_secs(600);
+    let Ok(dir) = std::fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    for entry in dir.flatten() {
+        let is_stale = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| t.elapsed().is_ok_and(|age| age > STALE));
+        if is_stale
+            && entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(SCRATCH_PREFIX)
+        {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+/// Whether a failed help run reports that the sandbox denied a file write.
+fn is_write_denied(err: &anyhow::Error) -> bool {
+    if err.is::<HelpTimedOut>() {
+        return false;
+    }
+    let text = err.to_string();
+    [
+        "Operation not permitted",
+        "PermissionDenied",
+        "Permission denied",
+        "EPERM",
+        "EACCES",
+        "Read-only file system",
+    ]
+    .iter()
+    .any(|marker| text.contains(marker))
+}
+
+/// The help command did not exit before the timeout.
+#[derive(Debug)]
+struct HelpTimedOut(String);
+
+impl std::fmt::Display for HelpTimedOut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "command '{}' timed out", self.0)
+    }
+}
+
+impl std::error::Error for HelpTimedOut {}
+
 /// Invoke `command_path [extra_args...] --help` and return the combined output.
 ///
 /// Many tools print their help to *stderr* rather than *stdout*; this function
 /// returns whichever stream is non-empty (preferring stdout).
+///
+/// The command runs with `TMPDIR` in a new scratch directory, which is the
+/// only place the sandbox lets it write. Some tools (e.g. opencode) fail when
+/// they cannot write their log in the XDG data directory, so a failed run is
+/// tried again, when it reports a denied write, with the XDG data, state and
+/// cache directories in the scratch directory. The first run keeps them,
+/// because version managers like mise find their installs there and get very
+/// slow without them.
 fn run_help_attempt(
     command_path: &str,
     extra_args: &[&str],
     help_arg: &str,
     sandbox: bool,
     timeout_ms: u64,
+) -> anyhow::Result<String> {
+    static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    remove_stale_scratch_dirs();
+    let scratch = std::env::temp_dir().join(format!(
+        "{SCRATCH_PREFIX}{}-{}",
+        std::process::id(),
+        RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&scratch)?;
+    let result = scratch
+        .canonicalize()
+        .map_err(anyhow::Error::from)
+        .and_then(|dir| {
+            let run = |move_xdg| {
+                run_help_in(
+                    command_path,
+                    extra_args,
+                    help_arg,
+                    sandbox,
+                    timeout_ms,
+                    &dir,
+                    move_xdg,
+                )
+            };
+            run(false).or_else(|err| {
+                if !sandbox || !is_write_denied(&err) {
+                    return Err(err);
+                }
+                log::info!("flycomp: {command_path} {help_arg} failed, trying again with XDG dirs in scratch");
+                run(true)
+            })
+        });
+    let _ = std::fs::remove_dir_all(&scratch);
+    result
+}
+
+fn run_help_in(
+    command_path: &str,
+    extra_args: &[&str],
+    help_arg: &str,
+    sandbox: bool,
+    timeout_ms: u64,
+    scratch: &std::path::Path,
+    move_xdg: bool,
 ) -> anyhow::Result<String> {
     increment_help_runs();
 
@@ -2448,7 +2560,7 @@ fn run_help_attempt(
         }
     }
 
-    let sandbox_prefix = if sandbox { sandbox_argv() } else { None };
+    let sandbox_prefix = if sandbox { sandbox_argv(scratch) } else { None };
     let use_sandbox = sandbox_prefix.is_some();
     if sandbox && !use_sandbox {
         log::warn!(
@@ -2490,6 +2602,11 @@ fn run_help_attempt(
         );
     }
 
+    if move_xdg {
+        for var in ["XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"] {
+            child.env(var, scratch);
+        }
+    }
     let mut child = child
         .args(&all_args)
         .arg(help_arg)
@@ -2501,6 +2618,7 @@ fn run_help_attempt(
         .env("CLICOLOR", "0")
         .env("LC_ALL", "C")
         .env("LANG", "C")
+        .env("TMPDIR", scratch)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -2563,7 +2681,7 @@ fn run_help_attempt(
     if !exited {
         let _ = child.kill();
         let _ = child.wait();
-        anyhow::bail!("command '{}' timed out", command_path);
+        return Err(HelpTimedOut(command_path.to_string()).into());
     }
 
     let stdout = stdout_thread
@@ -4111,11 +4229,13 @@ fi
         let res = is_sandboxing_available();
         if let Some(s) = res {
             if cfg!(target_os = "macos") {
-                assert!(s.starts_with("/usr/bin/sandbox-exec -p "), "{s}");
+                assert!(s.starts_with("/usr/bin/sandbox-exec -D SCRATCH="), "{s}");
             } else {
-                assert_eq!(
-                    s,
-                    "bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --unshare-all --"
+                assert!(
+                    s.starts_with(
+                        "bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --unshare-all --bind "
+                    ),
+                    "{s}"
                 );
             }
         }

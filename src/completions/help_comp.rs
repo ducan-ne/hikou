@@ -73,21 +73,7 @@ struct Program {
 impl Program {
     /// The executable behind `command_word` and the words that an alias adds.
     fn find(command_word: &str) -> Option<(Program, Vec<String>)> {
-        let mut extra_words = Vec::new();
-        let mut info = shell::backend().command_info(command_word);
-        if let CommandWordInfo::Alias { expansion, .. } = &info {
-            let mut words = expansion.split_whitespace().map(str::to_string);
-            let target = words.next()?;
-            extra_words = words.collect();
-            info = shell::backend().command_info(&target);
-        }
-        let path = match info {
-            CommandWordInfo::File { path, .. } => path,
-            // A wrapper function such as `bun() { ...; command bun "$@"; }`:
-            // read the help of the executable with the same name.
-            CommandWordInfo::Function { command, .. } => executable_on_path(&command)?,
-            _ => return None,
-        };
+        let (path, extra_words) = resolve_executable(command_word)?;
         let mtime = std::fs::metadata(&path)
             .and_then(|m| m.modified())
             .ok()?
@@ -158,6 +144,111 @@ impl Program {
         std::fs::write(&tmp, help)?;
         std::fs::rename(tmp, file)
     }
+}
+
+/// Words that run the word after them as the command.
+const WRAPPER_WORDS: &[&str] = &[
+    "command", "exec", "builtin", "env", "nohup", "time", "noglob",
+];
+
+/// What an alias expansion or a wrapper function line runs.
+#[derive(Debug, PartialEq)]
+enum Forward {
+    /// A name to look up again (it can be an alias or a function too).
+    Name(String),
+    /// After `command`/`exec`: an executable, not an alias or a function.
+    Executable(String),
+    /// A target that cannot be read without running the shell, like
+    /// `command "${BUN_REAL:-bun}"`.
+    Unknown,
+}
+
+/// The command that `words` run, and the words that they add before the
+/// user's words. `words` is an alias expansion, or a function line cut
+/// before `"$@"`.
+fn forward(words: &[&str]) -> (Forward, Vec<String>) {
+    let mut words = words.iter().map(|w| w.trim_end_matches(';')).peekable();
+    let mut bypasses_shell = false;
+    while let Some(word) = words.peek() {
+        let is_assignment = word.split_once('=').is_some_and(|(name, _)| {
+            !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_')
+        });
+        if WRAPPER_WORDS.contains(word) {
+            bypasses_shell |= matches!(*word, "command" | "exec");
+        } else if !is_assignment {
+            break;
+        }
+        words.next();
+    }
+    let Some(target) = words.next() else {
+        return (Forward::Unknown, Vec::new());
+    };
+    let plain = !target.is_empty()
+        && target
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | '+'));
+    let rest = words.map(str::to_string).collect();
+    let target = target.to_string();
+    let forward = match (plain, bypasses_shell) {
+        (false, _) => Forward::Unknown,
+        (true, true) => Forward::Executable(target),
+        (true, false) => Forward::Name(target),
+    };
+    (forward, rest)
+}
+
+/// The words of the last line of a function body that passes `"$@"` on, cut
+/// before `"$@"`. The last one runs the command; earlier ones are often hooks.
+fn forwarding_line(body: &str) -> Option<Vec<&str>> {
+    body.lines().rev().find_map(|line| {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let at = words
+            .iter()
+            .position(|w| matches!(w.trim_end_matches(';'), "\"$@\"" | "$@" | "\"$*\"" | "$*"))?;
+        Some(words[..at].to_vec())
+    })
+}
+
+/// Follows aliases and wrapper functions from `word` to the executable that
+/// runs. Returns its path and the words that the aliases and functions add
+/// before the user's words.
+fn resolve_executable(word: &str) -> Option<(String, Vec<String>)> {
+    let mut name = word.to_string();
+    let mut extra: Vec<String> = Vec::new();
+    for _ in 0..8 {
+        let (forward, mut added) = match shell::backend().command_info(&name) {
+            CommandWordInfo::File { path, .. } => return Some((path, extra)),
+            CommandWordInfo::Alias { expansion, .. } => {
+                forward(&expansion.split_whitespace().collect::<Vec<_>>())
+            }
+            CommandWordInfo::Function { .. } => shell::backend()
+                .function_body(&name)
+                .and_then(|body| forwarding_line(&body).map(|line| forward(&line)))
+                .unwrap_or((Forward::Unknown, Vec::new())),
+            _ => return None,
+        };
+        added.append(&mut extra);
+        extra = added;
+        let executable = match forward {
+            // `alias agy='command agy --flag'`, or a target that is the
+            // function itself: the executable with that name.
+            Forward::Name(target) if target != name => {
+                name = target;
+                continue;
+            }
+            Forward::Name(target) | Forward::Executable(target) => target,
+            // `bun() { command "${BUN_REAL:-...}" "$@"; }`: guess the
+            // executable with the function's own name.
+            Forward::Unknown => name,
+        };
+        let path = if executable.contains('/') {
+            Path::new(&executable).is_file().then_some(executable)?
+        } else {
+            executable_on_path(&executable)?
+        };
+        return Some((path, extra));
+    }
+    None
 }
 
 /// The first executable file named `name` in `$PATH`.
@@ -402,6 +493,40 @@ mod tests {
                 },
             ),
         ])
+    }
+
+    #[test]
+    fn forward_skips_wrappers_and_keeps_added_words() {
+        assert_eq!(
+            forward(&["command", "agy", "--dangerously-skip-permissions"]),
+            (
+                Forward::Executable("agy".into()),
+                vec!["--dangerously-skip-permissions".to_string()]
+            )
+        );
+        assert_eq!(forward(&["bun"]), (Forward::Name("bun".into()), vec![]));
+        assert_eq!(
+            forward(&["FOO=1", "env", "git", "log"]),
+            (Forward::Name("git".into()), vec!["log".to_string()])
+        );
+        assert_eq!(
+            forward(&["command", "\"${BUN_REAL:-bun}\""]),
+            (Forward::Unknown, vec![])
+        );
+    }
+
+    #[test]
+    fn forwarding_line_finds_the_line_that_passes_arguments_on() {
+        let body = "b () \n{ \n    bun \"$@\"\n}\n";
+        assert_eq!(forwarding_line(body), Some(vec!["bun"]));
+        let body =
+            "bun () \n{ \n    __bun_trust_pre \"$@\";\n    command \"${X}/bin/bun\" \"$@\"\n}\n";
+        // `__bun_trust_pre "$@"` is a hook; the last line runs bun.
+        assert_eq!(
+            forwarding_line(body),
+            Some(vec!["command", "\"${X}/bin/bun\""])
+        );
+        assert_eq!(forwarding_line("f () \n{ \n    echo hi\n}\n"), None);
     }
 
     fn names(sugs: &[ProcessedSuggestion]) -> Vec<&str> {

@@ -70,6 +70,7 @@ use termina::escape::csi::{
 use termina::event::{
     KeyCode, KeyEvent, Modifiers as KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
+use termina::style::CursorStyle;
 use termina::{Event as TerminaEvent, Terminal};
 
 use std::io::Write;
@@ -89,15 +90,38 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How long a flash message stays below the command line.
 const FLASH_DURATION: Duration = Duration::from_secs(2);
+/// Files of the cwd listed for Cursor Tab.
+const CWD_LISTING_ENTRIES: usize = 60;
+/// Clipboard history entries sent to Cursor Tab.
+const CLIPBOARD_CONTEXT_ENTRIES: usize = 5;
+
+/// `words` joined by spaces, in lines of at most `width` characters.
+fn wrap_words(words: &[String], width: usize) -> String {
+    let mut out = String::new();
+    let mut line_len = 0;
+    for word in words {
+        if line_len > 0 && line_len + 1 + word.len() > width {
+            out.push('\n');
+            line_len = 0;
+        } else if line_len > 0 {
+            out.push(' ');
+            line_len += 1;
+        }
+        out.push_str(word);
+        line_len += word.len();
+    }
+    out
+}
 
 fn restore_terminal(write: &mut impl std::io::Write) {
     let reset = |code| Csi::Mode(DecMode::ResetDecPrivateMode(DecPrivateMode::Code(code)));
     let _ = write!(
         write,
-        "{}{}{}",
+        "{}{}{}{}",
         reset(DecPrivateModeCode::BracketedPaste),
         reset(DecPrivateModeCode::FocusTracking),
-        Csi::Keyboard(Keyboard::PopFlags(1))
+        Csi::Keyboard(Keyboard::PopFlags(1)),
+        Csi::Cursor(CsiCursor::CursorStyle(CursorStyle::Default))
     );
     mouse_state(|m| m.disable());
     let _ = write.flush();
@@ -166,6 +190,14 @@ fn configure_terminal(extended_key_codes: bool, mouse_mode: &crate::settings::Mo
         set_mode(DecPrivateModeCode::BracketedPaste),
         Csi::Keyboard(Keyboard::PushFlags(flags))
     );
+    // The terminal cursor is a line while flyline edits; `restore_terminal`
+    // gives the terminal its default shape back.
+    if crate::settings().cursor_config.backend() == crate::cursor::CursorBackend::Terminal {
+        let _ = crate::flush_stdout!(
+            "{}",
+            Csi::Cursor(CsiCursor::CursorStyle(CursorStyle::SteadyBar))
+        );
+    }
 
     MouseState::enable_mode(mouse_mode);
 }
@@ -297,6 +329,14 @@ pub(crate) enum FlycompPromptSelection {
     DontAsk,
 }
 
+/// Selections before each expand selection step. Valid while the selection
+/// is still `current`.
+#[derive(Debug, Default)]
+pub(crate) struct SmartSelect {
+    previous: Vec<std::ops::Range<usize>>,
+    current: std::ops::Range<usize>,
+}
+
 #[derive(Debug)]
 pub(crate) enum ContentMode {
     Normal,
@@ -356,6 +396,10 @@ pub(crate) struct App<'a> {
         ratatui::Terminal<ratatui::backend::TerminaBackend<termina::PlatformTerminal>>,
     pub(super) mode: AppRunningState,
     pub(super) buffer: TextBuffer,
+    /// In `MouseMode::Select`, Escape gave the mouse to flyline for this prompt.
+    pub(super) mouse_grabbed_by_key: bool,
+    /// Expand selection steps, so shrink selection can go back.
+    pub(super) smart_select: Option<SmartSelect>,
     pub(super) formatted_buffer_cache: FormattedBuffer,
     /// Cached annotated tokens from the last dparser run, including `is_auto_inserted` flags.
     pub(super) dparser_tokens_cache: Vec<AnnotatedToken>,
@@ -369,8 +413,14 @@ pub(crate) struct App<'a> {
     /// Buffer contents at the time the user last dismissed the inline suggestion.
     /// While the buffer equals this value the suggestion is suppressed.
     pub(super) dismissed_inline_suggestion_buffer: Option<String>,
-    /// Cursor Tab fallback for the inline suggestion.
+    /// Cursor Tab next-edit predictions.
     pub(super) cursor_tab: CursorTab,
+    /// The predicted command line, while it is shown as an inline diff (an
+    /// edit that is not a plain append at the cursor).
+    pub(super) edit_prediction: Option<String>,
+    /// Changes of the command line in this prompt, for Cursor Tab.
+    edit_history: cursor_tab::EditHistory,
+    clipboard: crate::clipboard_history::ClipboardSampler,
     /// Word-under-cursor at the time the user dismissed tab completion with Escape.
     /// While the new word-under-cursor equals this value, auto-suggest is suppressed.
     pub(super) dismissed_tab_completion_wuc: Option<String>,
@@ -535,6 +585,9 @@ impl<'a> App<'a> {
             inline_history_suggestion: None,
             dismissed_inline_suggestion_buffer: None,
             cursor_tab: CursorTab::default(),
+            edit_prediction: None,
+            edit_history: cursor_tab::EditHistory::default(),
+            clipboard: Default::default(),
             dismissed_tab_completion_wuc: None,
             dismissed_agent_mode_buffer: None,
             content_mode: ContentMode::Normal,
@@ -557,8 +610,13 @@ impl<'a> App<'a> {
             path_warming_subshell,
             git_warming_subshell,
             fuzzy_history_session_filter_active: false,
+            mouse_grabbed_by_key: false,
+            smart_select: None,
         };
 
+        if crate::settings().cursor_suggest {
+            app.clipboard.start();
+        }
         app.on_possible_buffer_change();
         app
     }
@@ -831,6 +889,7 @@ impl<'a> App<'a> {
             }
 
             self.handle_delayed_startup();
+            self.sync_select_mode_mouse();
 
             if self.poll_agent() {
                 redraw = true;
@@ -841,6 +900,7 @@ impl<'a> App<'a> {
             if self.poll_cursor_tab() {
                 redraw = true;
             }
+            self.clipboard.poll();
             if self
                 .flash_message
                 .as_ref()
@@ -1265,11 +1325,87 @@ impl<'a> App<'a> {
         }
     }
 
+    /// The current selection, or the cursor as an empty range.
+    fn selection_or_cursor(&self) -> std::ops::Range<usize> {
+        let cursor = self.buffer.cursor_byte_pos();
+        self.buffer.selection_range().unwrap_or(cursor..cursor)
+    }
+
+    pub(crate) fn expand_selection(&mut self) {
+        let current = self.selection_or_cursor();
+        let Some(next) =
+            crate::grammar::smart_select::expand(self.buffer.buffer(), current.clone())
+        else {
+            return;
+        };
+        let state = self
+            .smart_select
+            .take()
+            .filter(|s| s.current == current)
+            .unwrap_or_default();
+        let mut previous = state.previous;
+        previous.push(current);
+        self.buffer.set_selection_range(next.clone(), false);
+        self.smart_select = Some(SmartSelect {
+            previous,
+            current: next,
+        });
+    }
+
+    pub(crate) fn shrink_selection(&mut self) {
+        let current = self.selection_or_cursor();
+        let Some(mut state) = self.smart_select.take().filter(|s| s.current == current) else {
+            return;
+        };
+        let Some(prev) = state.previous.pop() else {
+            return;
+        };
+        self.buffer.set_selection_range(prev.clone(), false);
+        if prev.is_empty() {
+            self.buffer.clear_selection();
+        }
+        state.current = prev;
+        self.smart_select = Some(state);
+    }
+
+    /// Whether a menu the user opened is on screen and needs mouse clicks.
+    /// Auto-started suggestion lists do not count: they show while typing.
+    fn menu_needs_mouse(&self) -> bool {
+        match &self.content_mode {
+            ContentMode::TabCompletion(active) => !active.auto_started,
+            ContentMode::FuzzyHistorySearch(_)
+            | ContentMode::AgentOutputSelection(_)
+            | ContentMode::PromptDirSelect(_)
+            | ContentMode::TabCompletionAskForFlycomp { .. }
+            | ContentMode::TabCompletionFlycompResult { .. } => true,
+            _ => false,
+        }
+    }
+
+    /// In `MouseMode::Select` the terminal keeps the mouse for text selection,
+    /// except while a menu is open or Escape gave the mouse to flyline.
+    fn sync_select_mode_mouse(&mut self) {
+        if crate::settings().mouse_mode != MouseMode::Select {
+            return;
+        }
+        let want = self.mouse_grabbed_by_key || self.menu_needs_mouse();
+        if want != mouse_state(|m| m.is_enabled()) {
+            if want {
+                mouse_state(|m| m.enable());
+            } else {
+                self.release_mouse();
+            }
+        }
+    }
+
     /// Whether the last key released the mouse and it is still released.
+    /// Not in `MouseMode::Select`, where released is the normal state.
     pub(crate) fn mouse_released_by_key(&self) -> bool {
-        self.last_key
-            .as_ref()
-            .is_some_and(|k| k.actions.contains(&KeyEventAction::ToggleMouse))
+        crate::settings().mouse_mode != MouseMode::Select
+            && self
+                .last_key
+                .as_ref()
+                .is_some_and(|k| k.actions.contains(&KeyEventAction::ToggleMouse))
             && mouse_state(|m| m.is_disabled())
     }
 
@@ -2134,57 +2270,152 @@ impl<'a> App<'a> {
             )
             && !buf.trim().is_empty()
             && self.dismissed_inline_suggestion_buffer.is_none()
-            && self.buffer.cursor_byte_pos() == buf.len()
+            && self.buffer.selection_range().is_none()
             && self.buffer_starts_with_agent_command_prefix().is_none()
     }
 
-    /// The Cursor Tab suggestion for the current buffer. Schedules a request when
-    /// there is none yet.
-    fn cursor_tab_suggestion(&mut self) -> Option<String> {
+    /// Shows the Cursor Tab prediction for the current buffer: an append at the
+    /// cursor as the inline suggestion, any other edit as `edit_prediction`.
+    /// Schedules a request when there is no prediction.
+    fn update_cursor_tab(&mut self) {
+        self.edit_prediction = None;
         if !self.cursor_tab_applies() {
             self.cursor_tab.cancel();
-            return None;
+            return;
         }
         let buf = self.buffer.buffer();
-        let suggestion = self.cursor_tab.suggestion_for(buf);
-        if suggestion.is_none() {
-            self.cursor_tab.schedule(buf);
+        let cursor = self.buffer.cursor_byte_pos();
+        match self.cursor_tab.prediction_for(buf) {
+            Some(line) => match cursor_tab::appended_text(buf, cursor, line) {
+                Some(rest) => self.inline_history_suggestion = Some((None, rest.to_string())),
+                None => self.edit_prediction = Some(line.to_string()),
+            },
+            None => self.cursor_tab.schedule(buf, cursor),
         }
-        suggestion
+    }
+
+    /// The edit prediction to show: none while a completion menu is visible,
+    /// because Tab then moves in the menu.
+    pub(super) fn visible_edit_prediction(&self) -> Option<&str> {
+        self.edit_prediction
+            .as_deref()
+            .filter(|_| self.mode.is_running() && !self.any_completion_menu_visible())
+    }
+
+    /// Replaces the command line with the shown edit prediction, puts the
+    /// cursor after the last change, and asks at once for the next edit.
+    pub(super) fn accept_edit_prediction(&mut self) {
+        let Some(line) = self.visible_edit_prediction().map(str::to_string) else {
+            return;
+        };
+        self.edit_prediction = None;
+        let cursor = cursor_tab::cursor_after_accept(self.buffer.buffer(), &line);
+        self.buffer.replace_buffer(&line);
+        self.buffer.try_move_cursor_to_byte_pos(cursor, false);
+        // The accepted word is complete: no auto completion menu for it.
+        self.take_active_suggestions();
+        self.dismissed_tab_completion_wuc = Some(
+            self.get_completion_context()
+                .word_under_cursor
+                .s
+                .to_string(),
+        );
+        self.cursor_tab.schedule_now(&line, cursor);
+    }
+
+    /// The comment sections for a Cursor Tab request: the files in the cwd,
+    /// the last command and its exit status, the clipboard history, and the
+    /// cached `--help` of the command being typed (last, nearest the command
+    /// line).
+    fn cursor_tab_sections(&self, cwd: &str) -> Vec<cursor_tab::ContextSection> {
+        let section = |title: String, text: String, max_lines: usize| cursor_tab::ContextSection {
+            title,
+            text,
+            max_lines,
+        };
+        let mut sections = Vec::new();
+        if let Ok(dir) = std::fs::read_dir(cwd) {
+            let mut names: Vec<String> = dir
+                .flatten()
+                .map(|e| {
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    if e.file_type().is_ok_and(|t| t.is_dir()) {
+                        format!("{name}/")
+                    } else {
+                        name
+                    }
+                })
+                .collect();
+            names.sort();
+            names.truncate(CWD_LISTING_ENTRIES);
+            if !names.is_empty() {
+                sections.push(section("files in cwd".into(), wrap_words(&names, 150), 6));
+            }
+        }
+        if let Some(last) = self.long_lived.history_manager.entries().last() {
+            let status = last
+                .metadata
+                .as_ref()
+                .and_then(|m| m.exit_status)
+                .map(|s| format!(" (exit status {s})"))
+                .unwrap_or_default();
+            sections.push(section(
+                "last command".into(),
+                format!("{}{status}", last.command),
+                3,
+            ));
+        }
+        let clips = crate::clipboard_history::entries();
+        if !clips.is_empty() {
+            let text = clips
+                .iter()
+                .take(CLIPBOARD_CONTEXT_ENTRIES)
+                .map(|c| c.lines().take(3).collect::<Vec<_>>().join("\n"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            sections.push(section("clipboard history (newest first)".into(), text, 15));
+        }
+        if let Some((title, text)) = crate::completions::help_comp::cached_help(
+            self.get_completion_context().context.as_ref(),
+        ) {
+            sections.push(section(title, text, 80));
+        }
+        sections
     }
 
     /// Starts a due Cursor Tab request and takes its answer. Returns `true` when
-    /// the inline suggestion changed.
+    /// the shown prediction changed.
     fn poll_cursor_tab(&mut self) -> bool {
-        if let Some(buffer) = self.cursor_tab.due_buffer().map(str::to_string) {
+        if let Some((buffer, cursor)) = self
+            .cursor_tab
+            .due_request()
+            .map(|(b, c)| (b.to_string(), c))
+        {
             let history = cursor_tab::history_context(
                 self.long_lived
                     .history_manager
                     .entries()
                     .iter()
                     .map(|e| e.command.as_str()),
+                &buffer,
             );
-            let help = crate::completions::help_comp::cached_help(
-                self.get_completion_context().context.as_ref(),
-            );
+            let cwd = shell::backend().cwd();
+            let sections = self.cursor_tab_sections(&cwd);
+            self.clipboard.start();
             self.cursor_tab.start(cursor_tab::RequestContext {
-                cwd: shell::backend().cwd(),
-                help,
+                cwd,
+                sections,
                 history,
                 buffer,
+                cursor,
+                edits: self.edit_history.records().to_vec(),
             });
         }
-        if !self.cursor_tab.poll()
-            || self.inline_history_suggestion.is_some()
-            || !self.cursor_tab_applies()
-        {
+        if !self.cursor_tab.poll() {
             return false;
         }
-        self.inline_history_suggestion = self
-            .cursor_tab
-            .suggestion_for(self.buffer.buffer())
-            .map(|s| (None, s));
-        self.inline_history_suggestion.is_some()
+        self.refresh_inline_suggestion();
+        true
     }
 
     fn buffer_starts_with_agent_command_prefix(
@@ -2276,7 +2507,66 @@ impl<'a> App<'a> {
         }
     }
 
+    /// The inline suggestion for the current buffer: history first, then the
+    /// first tab completion, then Cursor Tab (which can also show an edit
+    /// prediction instead).
+    fn refresh_inline_suggestion(&mut self) {
+        self.inline_history_suggestion = (|| {
+            if self.buffer.buffer().is_empty()
+                || self.dismissed_inline_suggestion_buffer.is_some()
+                || self.buffer.cursor_byte_pos() != self.buffer.buffer().len()
+            {
+                return None;
+            }
+
+            if crate::settings().show_inline_history
+                && let Some((entry, suffix)) = self
+                    .long_lived
+                    .history_manager
+                    .get_command_suggestion_suffix(self.buffer.buffer())
+            {
+                return Some((Some(entry), suffix));
+            }
+
+            let current_wuc = self.get_completion_context().word_under_cursor;
+
+            if !crate::settings().auto_suggest_inline
+                || current_wuc.s.is_empty()
+                || current_wuc.start + current_wuc.s.len() != self.buffer.buffer().len()
+            {
+                return None;
+            }
+
+            let active = match &self.content_mode {
+                ContentMode::TabCompletion(active) => Some(active.as_ref()),
+                ContentMode::TabCompletionWaiting {
+                    last_active_suggestions: Some(active),
+                    ..
+                } => Some(active.as_ref()),
+                _ => None,
+            }
+            .filter(|active| active.word_under_cursor.start == current_wuc.start)?;
+
+            active.filtered_suggestions.first().and_then(|f| {
+                let sug = active.processed_suggestions.get(f.suggestion_idx)?;
+                let full_s = sug.formatted();
+                if full_s.starts_with(&current_wuc.s) && full_s.len() > current_wuc.s.len() {
+                    Some((None, full_s[current_wuc.s.len()..].to_string()))
+                } else {
+                    None
+                }
+            })
+        })();
+
+        if self.inline_history_suggestion.is_none() {
+            self.update_cursor_tab();
+        } else {
+            self.edit_prediction = None;
+        }
+    }
+
     fn on_possible_buffer_change(&mut self) {
+        self.edit_history.observe(self.buffer.buffer());
         if let ContentMode::AgentOutputSelection(ref mut selection) = self.content_mode {
             let current_buf = self.buffer.buffer();
             if current_buf != selection.last_buffer_content {
@@ -2594,56 +2884,7 @@ impl<'a> App<'a> {
             self.dismissed_inline_suggestion_buffer = None;
         }
 
-        self.inline_history_suggestion = (|| {
-            if self.buffer.buffer().is_empty()
-                || self.dismissed_inline_suggestion_buffer.is_some()
-                || self.buffer.cursor_byte_pos() != self.buffer.buffer().len()
-            {
-                return None;
-            }
-
-            if crate::settings().show_inline_history
-                && let Some((entry, suffix)) = self
-                    .long_lived
-                    .history_manager
-                    .get_command_suggestion_suffix(self.buffer.buffer())
-            {
-                return Some((Some(entry), suffix));
-            }
-
-            let current_wuc = self.get_completion_context().word_under_cursor;
-
-            if !crate::settings().auto_suggest_inline
-                || current_wuc.s.is_empty()
-                || current_wuc.start + current_wuc.s.len() != self.buffer.buffer().len()
-            {
-                return None;
-            }
-
-            let active = match &self.content_mode {
-                ContentMode::TabCompletion(active) => Some(active.as_ref()),
-                ContentMode::TabCompletionWaiting {
-                    last_active_suggestions: Some(active),
-                    ..
-                } => Some(active.as_ref()),
-                _ => None,
-            }
-            .filter(|active| active.word_under_cursor.start == current_wuc.start)?;
-
-            active.filtered_suggestions.first().and_then(|f| {
-                let sug = active.processed_suggestions.get(f.suggestion_idx)?;
-                let full_s = sug.formatted();
-                if full_s.starts_with(&current_wuc.s) && full_s.len() > current_wuc.s.len() {
-                    Some((None, full_s[current_wuc.s.len()..].to_string()))
-                } else {
-                    None
-                }
-            })
-        })();
-
-        if self.inline_history_suggestion.is_none() {
-            self.inline_history_suggestion = self.cursor_tab_suggestion().map(|s| (None, s));
-        }
+        self.refresh_inline_suggestion();
 
         self.formatted_buffer_cache = if matches!(
             self.content_mode,

@@ -316,6 +316,10 @@ impl ShellBackend for TestBackend {
         self.aliases.read().get(cmd).cloned()
     }
 
+    fn function_body(&self, _name: &str) -> Option<String> {
+        None
+    }
+
     fn command_info(&self, cmd: &str) -> CommandWordInfo {
         // The test environment models a tiny world: `git` is the only "real"
         // executable on PATH, so it gets reported as a File at /usr/bin/git.

@@ -1,0 +1,92 @@
+
+    [1mBM2[0m [2mv1.0.39[0m — Bun Process Manager
+    
+    [1mUsage:[0m bm2 <command> [options]
+    
+    [36mProcess Management:[0m
+    start <script|config> [opts]  Start a process or ecosystem config
+    stop [id|name|all]            Stop process(es)
+    restart [id|name|all]         Restart process(es)
+    reload [id|name|all]          Graceful zero-downtime reload
+    delete [id|name|all]          Stop and remove process(es)
+    scale <id|name> <count>       Scale to N instances
+    list | ls | status            List all processes
+    describe <id|name>            Show detailed process info
+    reset <id|name|all>           Reset restart counters
+    
+    [36mLogs:[0m
+    logs [id|name|all] [--lines N]  Show recent logs
+    flush [id|name]                 Clear log files
+    
+    [36mMonitoring:[0m
+    monit                         Show live metrics snapshot
+    dashboard [--port N]          Start web dashboard
+    dashboard stop                Stop web dashboard
+    prometheus                    Print Prometheus metrics
+    
+    [36mPersistence:[0m
+    save                          Save process list (also auto-saved on changes)
+    resurrect                     Restore saved process list
+    startup [install|remove]      Generate/install startup script
+    schedule <script> --at <time> Schedule a one-time process start
+    
+    [36mDeploy:[0m
+    deploy <config> <env> [setup] Deploy using ecosystem config
+    
+    [36mEnvironment:[0m
+    env set <name> <key> <val>    Set env variable
+    env get <name>                List env vars for a process
+    env delete <name> [key]       Delete env variable(s)
+    env list                      List all env registries
+    
+    [36mModules:[0m
+    module install <name|url>     Install a BM2 module
+    module uninstall <name>       Remove a module
+    module list                   List installed modules
+    
+    [36mDaemon:[0m
+    daemon status                 Returns the status of the daemon
+    daemon start                  Starts the daemon
+    daemon stop                   Stops the daemon
+    daemon reload                 Reloads the daemon
+    
+    [36mOther:[0m
+    ping                          Check if daemon is alive
+    kill                          Kill the daemon and all processes
+    sendSignal <sig> <id|name>    Send OS signal to process
+    
+    [2mStart Options:[0m
+    --name, -n <name>             Process name
+    --instances, -i <N>           Number of instances (cluster)
+    --exec-mode, -x <mode>        fork or cluster
+    --watch, -w                   Watch for file changes
+    --cwd <path>                  Working directory
+    --interpreter <bin>           Custom interpreter
+    --node-args <args>            Extra runtime arguments
+    --max-memory-restart <size>   e.g. 200M, 1G
+    --max-restarts <N>            Max restart attempts
+    --cron, --cron-restart <expr> Cron-based restart schedule
+    --at <time>, --in <duration>  schedule command only
+    --port, -p <port>             Base port for cluster
+    --env <KEY=VALUE>             Set environment variable
+    --no-autorestart              Disable auto-restart
+    --no-daemon, -d              Run without daemon (blocks)
+    --log, -o <file>              Custom stdout log path
+    --error, -e <file>            Custom stderr log path
+    --namespace <ns>              Namespace grouping
+    --wait-ready                  Wait for ready signal
+    --health-check-url <url>      HTTP health check endpoint
+    -- <args...>                  Pass arguments to script
+    
+    [2mExamples:[0m
+    bm2 start app.ts
+    bm2 start server.ts --name api -i 4 --watch
+    bm2 start --no-daemon app.ts
+    bm2 start --name api --no-daemon server.ts
+    bm2 start ecosystem.config.ts
+    bm2 restart api
+    bm2 scale api 8
+    bm2 logs api --lines 100
+    bm2 monit
+    bm2 save && bm2 resurrect
+    

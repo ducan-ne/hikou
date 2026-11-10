@@ -1,0 +1,16 @@
+
+Usage: ccr [command]
+
+Commands:
+  start         Start server 
+  stop          Stop server
+  restart       Restart server
+  status        Show server status
+  code          Execute claude command
+  -v, version   Show version information
+  -h, help      Show help information
+
+Example:
+  ccr start
+  ccr code "Write a Hello World"
+

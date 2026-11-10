@@ -466,7 +466,10 @@ impl App<'_> {
                 }
 
                 if !mouse_state(|m| m.is_enabled())
-                    && crate::settings().mouse_mode != crate::settings::MouseMode::Disabled
+                    && !matches!(
+                        crate::settings().mouse_mode,
+                        crate::settings::MouseMode::Disabled | crate::settings::MouseMode::Select
+                    )
                 {
                     let red = Style::default().fg(Color::Red).slow_blink();
                     let text = match crate::settings().mouse_mode {
@@ -726,54 +729,62 @@ impl App<'_> {
             AppRunningState::Exiting(ExitState::WithoutCommand)
         );
 
-        for part in self.formatted_buffer_cache.parts.iter() {
-            let animation_time = if self.mode.is_running() && crate::settings().show_animations {
-                Some(now)
-            } else {
-                None
-            };
+        if let Some(line) = self.visible_edit_prediction() {
+            cursor_pos_maybe =
+                self.write_buffer_with_edit_prediction(&mut content, line, max_digits);
+        } else {
+            for part in self.formatted_buffer_cache.parts.iter() {
+                let animation_time = if self.mode.is_running() && crate::settings().show_animations
+                {
+                    Some(now)
+                } else {
+                    None
+                };
 
-            for (mut sub_span, tags, is_cursor, _is_sel_byte, is_in_selection) in
-                part.get_spans(animation_time, selection_range.clone())
-            {
-                if is_cancelled {
-                    sub_span.style = crate::settings().colour_palette.secondary_text();
-                } else if is_in_selection {
-                    sub_span.style = crate::settings()
-                        .colour_palette
-                        .convert_to_selected(sub_span.style);
-                }
-
-                if is_cursor && cursor_pos_maybe.is_none() {
-                    // Skip past any already-filled cells so cursor_position()
-                    // reflects the actual cell the cursor grapheme will land
-                    // on. This mirrors the skip done inside write_span_internal.
-                    if let Some(g) = sub_span.styled_graphemes(sub_span.style).next() {
-                        content.move_to_next_insertion_point(&g, false, None);
+                for (mut sub_span, tags, is_cursor, _is_sel_byte, is_in_selection) in
+                    part.get_spans(animation_time, selection_range.clone())
+                {
+                    if is_cancelled {
+                        sub_span.style = crate::settings().colour_palette.secondary_text();
+                    } else if is_in_selection {
+                        sub_span.style = crate::settings()
+                            .colour_palette
+                            .convert_to_selected(sub_span.style);
                     }
-                    cursor_pos_maybe = Some(content.cursor_position());
+
+                    if is_cursor && cursor_pos_maybe.is_none() {
+                        // Skip past any already-filled cells so cursor_position()
+                        // reflects the actual cell the cursor grapheme will land
+                        // on. This mirrors the skip done inside write_span_internal.
+                        if let Some(g) = sub_span.styled_graphemes(sub_span.style).next() {
+                            content.move_to_next_insertion_point(&g, false, None);
+                        }
+                        cursor_pos_maybe = Some(content.cursor_position());
+                    }
+
+                    content.write_tagged_span_dont_overwrite(&TaggedSpan::per_grapheme(
+                        sub_span, tags,
+                    ));
                 }
 
-                content.write_tagged_span_dont_overwrite(&TaggedSpan::per_grapheme(sub_span, tags));
-            }
-
-            if part.token.token.kind == TokenKind::Newline {
-                line_idx += 1;
-                content.newline();
-                let ps2_spans = self.prompt_manager.get_ps2(
-                    line_idx + 1,
-                    max_digits,
-                    crate::settings().show_animations,
-                );
-                for span in ps2_spans {
-                    content.write_tagged_span(&span);
+                if part.token.token.kind == TokenKind::Newline {
+                    line_idx += 1;
+                    content.newline();
+                    let ps2_spans = self.prompt_manager.get_ps2(
+                        line_idx + 1,
+                        max_digits,
+                        crate::settings().show_animations,
+                    );
+                    for span in ps2_spans {
+                        content.write_tagged_span(&span);
+                    }
                 }
             }
-        }
-        if self.formatted_buffer_cache.draw_cursor_at_end {
-            let space = StyledGrapheme::new(" ", Style::default());
-            content.move_to_next_insertion_point(&space, false, None);
-            cursor_pos_maybe = Some(content.cursor_position());
+            if self.formatted_buffer_cache.draw_cursor_at_end {
+                let space = StyledGrapheme::new(" ", Style::default());
+                content.move_to_next_insertion_point(&space, false, None);
+                cursor_pos_maybe = Some(content.cursor_position());
+            }
         }
 
         if matches!(
@@ -1684,6 +1695,82 @@ impl App<'_> {
         }
 
         drawn_content
+    }
+
+    /// Writes the command line with the edit prediction `line` as an inline
+    /// diff: deleted text struck out, inserted text highlighted, and a `Tab`
+    /// hint after it. Returns the cell of the cursor.
+    fn write_buffer_with_edit_prediction(
+        &self,
+        content: &mut Contents,
+        line: &str,
+        max_digits: usize,
+    ) -> Option<Coord> {
+        use similar::ChangeTag;
+        use unicode_segmentation::UnicodeSegmentation;
+        let palette = &crate::settings().colour_palette;
+        let buffer = self.buffer.buffer();
+        let cursor = self.buffer.cursor_byte_pos();
+        let mut byte = 0; // position in `buffer`
+        let mut line_idx = 0;
+        let mut cursor_pos = None;
+        for (tag, text) in crate::cursor_tab::diff_segments(buffer, line) {
+            for g in text.graphemes(true) {
+                if cursor_pos.is_none() && byte == cursor {
+                    let first =
+                        StyledGrapheme::new(if g == "\n" { " " } else { g }, Style::default());
+                    content.move_to_next_insertion_point(&first, false, None);
+                    cursor_pos = Some(content.cursor_position());
+                }
+                let style = match tag {
+                    ChangeTag::Insert => palette.prediction_insert(),
+                    ChangeTag::Delete => palette.prediction_delete(),
+                    ChangeTag::Equal => self
+                        .formatted_buffer_cache
+                        .get_part_from_byte_pos(byte)
+                        .map_or(palette.normal_text(), |p| p.normal_span().style),
+                };
+                if g == "\n" {
+                    if tag != ChangeTag::Equal {
+                        // Show the changed line break as a marked space.
+                        content.write_tagged_span_dont_overwrite(&TaggedSpan::new(
+                            Span::styled("⏎", style),
+                            Tag::Command(byte),
+                        ));
+                    }
+                    if tag != ChangeTag::Delete {
+                        line_idx += 1;
+                        content.newline();
+                        for span in self.prompt_manager.get_ps2(
+                            line_idx + 1,
+                            max_digits,
+                            crate::settings().show_animations,
+                        ) {
+                            content.write_tagged_span(&span);
+                        }
+                    }
+                } else {
+                    content.write_tagged_span_dont_overwrite(&TaggedSpan::new(
+                        Span::styled(g.to_string(), style),
+                        Tag::Command(byte),
+                    ));
+                }
+                if tag != ChangeTag::Insert {
+                    byte += g.len();
+                }
+            }
+        }
+        if cursor_pos.is_none() {
+            let space = StyledGrapheme::new(" ", Style::default());
+            content.move_to_next_insertion_point(&space, false, None);
+            cursor_pos = Some(content.cursor_position());
+        }
+        content.write_tagged_span_dont_overwrite(&TaggedSpan::new(Span::raw("  "), Tag::Normal));
+        content.write_tagged_span_dont_overwrite(&TaggedSpan::new(
+            Span::styled(" ⇥ Tab ", palette.prediction_hint()),
+            Tag::Normal,
+        ));
+        cursor_pos
     }
 
     fn render_user_suggestions(

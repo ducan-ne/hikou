@@ -166,6 +166,9 @@ pub trait ShellBackend: Sync {
     /// Classify a command name (alias, keyword, function, builtin, file, unknown).
     fn command_info(&self, cmd: &str) -> CommandWordInfo;
 
+    /// The source of shell function `name`, as `command -V name` prints it.
+    fn function_body(&self, name: &str) -> Option<String>;
+
     /// Run host programmable completions for a command line.
     fn run_programmable_completions(
         &self,

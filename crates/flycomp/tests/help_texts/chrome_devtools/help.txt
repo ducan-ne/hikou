@@ -1,0 +1,203 @@
+chrome-devtools <command> [...args] --flags
+Run 'chrome-devtools <command> --help' for help on the specific command.
+
+Commands:
+  chrome-devtools start                                         Start or restart chrome-devtools-mcp
+  chrome-devtools status                                        Checks if chrome-devtools-mcp is running
+  chrome-devtools stop                                          Stop chrome-devtools-mcp if any
+  chrome-devtools analyze_heapsnapshot_contexts <filePath>      Loads and caches a memory heapsnapshot to identify and
+                                                                rank closure contexts holding dead captured
+                                                                fields—variables no remaining live closure can read.
+                                                                Scopes are ranked globally by the retained size of these
+                                                                dead values to provide a prioritizing heuristic, rather
+                                                                than an exact measure of reclaimable bytes. (requires
+                                                                flag: --memoryDebugging=true)
+  chrome-devtools click <pageId> <uid>                          Clicks on the provided element
+  chrome-devtools click_at <pageId> <x> <y>                     Clicks at the provided coordinates (requires flag:
+                                                                --experimentalVision=true)
+  chrome-devtools close_heapsnapshot <filePath>                 Closes a previously loaded and cached memory
+                                                                heapsnapshot, freeing its memory. (requires flag:
+                                                                --memoryDebugging=true)
+  chrome-devtools close_page <pageId>                           Closes the page by its index. The last open page cannot
+                                                                be closed.
+  chrome-devtools compare_heapsnapshots <baseFilePath>          Loads and caches two memory heapsnapshots and returns
+  <currentFilePath>                                             the comparison. If classIndex is provided, returns
+                                                                detailed diff for that class, otherwise returns summary
+                                                                diff. (requires flag: --memoryDebugging=true)
+  chrome-devtools drag <pageId> <from_uid> <to_uid>             Drag an element onto another element
+  chrome-devtools emulate <pageId>                              Emulates various features on the target page. Each call
+                                                                replaces all emulation settings (except
+                                                                extraHttpHeaders), so pass all desired settings in a
+                                                                single call.
+  chrome-devtools evaluate_script [function]                    Evaluate JavaScript inside the target page or service
+                                                                worker. The source can be provided inline or loaded from
+                                                                a local file. Returns the response as JSON, so returned
+                                                                values have to be JSON-serializable.
+  chrome-devtools execute_3p_developer_tool <pageId>            Executes a third-party developer tool exposed by the
+  <toolName>                                                    page. (requires flag:
+                                                                --categoryExperimentalThirdParty=true)
+  chrome-devtools execute_webmcp_tool <pageId> <toolName>       Executes a WebMCP tool exposed by the page (for
+                                                                debugging tools, use 'execute_3p_developer_tool').
+                                                                (requires flag: --categoryExperimentalWebmcp=true)
+  chrome-devtools fill <pageId> <uid> <value>                   Type text into an input, text area or select an option
+                                                                from a <select> element.
+  chrome-devtools get_console_message <pageId> <msgid>          Gets a console message by its ID. You can get all
+                                                                messages by calling list_console_messages.
+  chrome-devtools get_css_styles <pageId> <uid>                 Retrieve matched CSS rules, inline styles
+                                                                (element.style), inherited styles, custom properties,
+                                                                and cascade wrappers (@layer, @media, @container,
+                                                                @scope) for an element identified by its UID.
+                                                                Rules are ordered from highest to lowest cascade
+                                                                precedence and include source line numbers (e.g.
+                                                                index:196). Active (winning) declarations have no prefix
+                                                                tag, while (losing) overridden declarations are prefixed
+                                                                with [overloaded].
+                                                                Treat the output as authoritative and complete.
+                                                                Results are paginated (10 rules per page by default);
+                                                                use pageIdx to page through the remaining rules.
+                                                                Requires a UID from take_snapshot.
+  chrome-devtools get_heapsnapshot_class_nodes <filePath> <id>  Loads and caches a memory heapsnapshot and returns
+                                                                instances of a specific class with their IDs. (requires
+                                                                flag: --memoryDebugging=true)
+  chrome-devtools get_heapsnapshot_details <filePath>           Loads and caches a memory heapsnapshot and returns all
+                                                                available information including statistics, static data,
+                                                                and aggregated node information. Supports pagination for
+                                                                aggregates. (requires flag: --memoryDebugging=true)
+  chrome-devtools get_heapsnapshot_dominators <filePath>        Loads and caches a memory heapsnapshot and returns the
+  <nodeId>                                                      dominator chain for a specific node ID. This helps to
+                                                                identify which objects are keeping the target node
+                                                                alive. (requires flag: --memoryDebugging=true)
+  chrome-devtools get_heapsnapshot_duplicate_strings            Loads and caches a memory heapsnapshot and returns
+  <filePath>                                                    duplicate strings grouped by their value. (requires
+                                                                flag: --memoryDebugging=true)
+  chrome-devtools get_heapsnapshot_edges <filePath> <nodeId>    Loads and caches a memory heapsnapshot and returns
+                                                                outgoing edges (references) for a specific node ID.
+                                                                (requires flag: --memoryDebugging=true)
+  chrome-devtools get_heapsnapshot_object_details <filePath>    Loads and caches a memory heapsnapshot and returns
+  <nodeId>                                                      detailed information about a specific object by its node
+                                                                ID, including size, type, distance, and DOM
+                                                                detachedness. (requires flag: --memoryDebugging=true)
+  chrome-devtools get_heapsnapshot_retainers <filePath>         Loads and caches a memory heapsnapshot and returns
+  <nodeId>                                                      retainers for a specific node ID. (requires flag:
+                                                                --memoryDebugging=true)
+  chrome-devtools get_heapsnapshot_retaining_paths <filePath>   Loads and caches a memory heapsnapshot and returns
+  <nodeId>                                                      retaining paths for a specific node ID. This helps to
+                                                                understand why a node is not being garbage collected.
+                                                                (requires flag: --memoryDebugging=true)
+  chrome-devtools get_heapsnapshot_summary <filePath>           Loads and caches a memory heapsnapshot and returns
+                                                                snapshot summary stats, including native contexts and
+                                                                their sizes, and retained by context summary. (requires
+                                                                flag: --memoryDebugging=true)
+  chrome-devtools get_network_request <pageId>                  Gets a network request by an optional reqid, if omitted
+                                                                returns the currently selected request in the DevTools
+                                                                Network panel. Useful for inspecting request headers
+                                                                (including 'Cookie') and response headers (including
+                                                                'Set-Cookie' and directives).
+  chrome-devtools get_os_app_state <manifestId>                 Returns the OS integration state (badge count and
+                                                                registered file handlers) for an installed web app,
+                                                                identified by its manifest ID. (requires flag:
+                                                                --categoryPwa=true)
+  chrome-devtools handle_dialog <pageId> <action>               If a browser dialog was opened, use this command to
+                                                                handle it
+  chrome-devtools hover <pageId> <uid>                          Hover over the provided element
+  chrome-devtools install_extension <path>                      Installs a Chrome extension from the given path.
+                                                                (requires flag: --categoryExtensions=true)
+  chrome-devtools install_pwa <manifestId>                      Installs a Progressive Web App (PWA) identified by its
+  <installUrlOrBundleUrl>                                       manifest ID. This installs through the PWA CDP domain
+                                                                without a user gesture or install dialog. DevTools
+                                                                installs default to browser display mode. (requires
+                                                                flag: --categoryPwa=true)
+  chrome-devtools launch_pwa <manifestId>                       Launches an installed Progressive Web App using its
+                                                                saved display mode. Optionally opens a specific URL
+                                                                within the same app instead of the default start URL.
+                                                                (requires flag: --categoryPwa=true)
+  chrome-devtools lighthouse_audit <pageId>                     Get Lighthouse scores, failing audits, and the DOM nodes
+                                                                they flag for accessibility, SEO, best practices, and
+                                                                agentic browsing. Full reports are saved to disk. This
+                                                                excludes performance. For performance audits, run
+                                                                performance_start_trace
+  chrome-devtools list_3p_developer_tools <pageId>              Lists all third-party developer tools the page exposes
+                                                                for providing runtime information (including debugging
+                                                                WebMCP tools and tools exposed via the
+                                                                'devtoolstooldiscovery' event).
+                                                                Third-party developer tools can be called via the
+                                                                'execute_3p_developer_tool()' MCP tool.
+                                                                Alternatively, third-party developer tools exposed via
+                                                                the 'devtoolstooldiscovery' event can be executed by
+                                                                calling 'evaluate_script' and adding the
+                                                                following command to the script:
+                                                                `window.__dtmcp.executeTool(toolName, params)`
+                                                                This might be helpful when the third-party developer
+                                                                tools return non-serializable values or when composing
+                                                                third-party developer tools with additional
+                                                                functionality. (requires flag:
+                                                                --categoryExperimentalThirdParty=true)
+  chrome-devtools list_console_messages <pageId>                List all console messages for the target page since the
+                                                                last navigation. This includes console messages
+                                                                originating from extensions content scripts.
+  chrome-devtools list_extensions                               Lists all the Chrome extensions installed in the
+                                                                browser. This includes their name, ID, version, and
+                                                                enabled status. (requires flag:
+                                                                --categoryExtensions=true)
+  chrome-devtools list_network_requests <pageId>                Lists the most recent requests for the target page since
+                                                                the last navigation.
+  chrome-devtools list_pages                                    Get a list of pages including extension service workers
+                                                                open in the browser.
+  chrome-devtools list_webmcp_tools <pageId>                    Lists all WebMCP tools the page exposes (excluding
+                                                                debugging tools, which are exposed via
+                                                                'list_3p_developer_tools'). (requires flag:
+                                                                --categoryExperimentalWebmcp=true)
+  chrome-devtools navigate_page <pageId>                        Go to a URL, or back, forward, or reload. Use project
+                                                                URL if not specified otherwise.
+  chrome-devtools new_page <url>                                Open a new tab and load a URL. Use project URL if not
+                                                                specified otherwise.
+  chrome-devtools performance_analyze_insight <pageId>          Provides more detailed information on a specific
+  <insightSetId> <insightName>                                  Performance Insight of an insight set that was
+                                                                highlighted in the results of a trace recording.
+  chrome-devtools performance_start_trace <pageId>              Start a performance trace on the target webpage. Use to
+                                                                find frontend performance issues, Core Web Vitals (LCP,
+                                                                INP, CLS), and improve page load speed.
+  chrome-devtools performance_stop_trace <pageId>               Stop the active performance trace recording on the
+                                                                target webpage.
+  chrome-devtools press_key <pageId> <key>                      Press a key or key combination. Use this when other
+                                                                input methods like fill() cannot be used (e.g., keyboard
+                                                                shortcuts, navigation keys, or special key
+                                                                combinations).
+  chrome-devtools query_heapsnapshot_objects <filePath>         Loads and caches a memory heapsnapshot and queries
+                                                                objects matching specific filters (className,
+                                                                propertyName, nodeType, retainedSize, selfSize,
+                                                                isDetached, sortBy). (requires flag:
+                                                                --memoryDebugging=true)
+  chrome-devtools reload_extension <id>                         Reloads an unpacked Chrome extension by its ID.
+                                                                (requires flag: --categoryExtensions=true)
+  chrome-devtools resize_page <pageId> <width> <height>         Resizes the page's window so that the page has specified
+                                                                dimension
+  chrome-devtools screencast_start <pageId>                     Starts recording a screencast (video) of the target
+                                                                page.
+  chrome-devtools screencast_stop <pageId>                      Stops the active screencast recording on the target
+                                                                page.
+  chrome-devtools select_page <pageId>                          Select a page as a context for future tool calls.
+  chrome-devtools take_heapsnapshot <pageId> <filePath>         Capture a heap snapshot of the target page. Use to
+                                                                analyze the memory distribution of JavaScript objects
+                                                                and debug memory leaks.
+  chrome-devtools take_screenshot <pageId>                      Take a screenshot of the page or element.
+  chrome-devtools take_snapshot <pageId>                        Take a text snapshot of the target page based on the
+                                                                a11y tree. The snapshot lists page elements along with a
+                                                                unique
+                                                                identifier (uid). Always use the latest snapshot. Prefer
+                                                                taking a snapshot over taking a screenshot. The snapshot
+                                                                indicates the element selected
+                                                                in the DevTools Elements panel (if any).
+  chrome-devtools trigger_extension_action <id>                 Triggers the default action of an extension by its ID.
+                                                                (requires flag: --categoryExtensions=true)
+  chrome-devtools type_text <pageId> <text>                     Type text using keyboard into a previously focused input
+  chrome-devtools uninstall_extension <id>                      Uninstalls a Chrome extension by its ID. (requires flag:
+                                                                --categoryExtensions=true)
+  chrome-devtools uninstall_pwa <manifestId>                    Uninstalls a Progressive Web App identified by its
+                                                                manifest ID and closes any open app windows. (requires
+                                                                flag: --categoryPwa=true)
+  chrome-devtools upload_file <pageId> <uid> <filePaths..>      Upload a file through a provided element.
+
+Options:
+  --version  Show version number                                                                               [boolean]
+  --help     Show help                                                                                         [boolean]

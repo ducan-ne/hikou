@@ -42,6 +42,8 @@ pub enum KeyEventAction {
     InlineSuggestionAcceptOneWordPart,
     #[strum(message = "Temporarily dismiss the inline history suggestion")]
     InlineSuggestionDismiss,
+    #[strum(message = "Accept the Cursor Tab edit prediction shown as an inline diff")]
+    EditPredictionAccept,
     #[strum(message = "Dismiss the right click menu popup if open")]
     DismissRightClickMenu,
     #[strum(message = "Move down in agent output selection")]
@@ -226,6 +228,12 @@ pub enum KeyEventAction {
     InsertLastWordFromPrevCommand,
     #[strum(message = "Select the entire command buffer")]
     SelectAll,
+    #[strum(
+        message = "Expand the selection to the next bigger shell unit: identifier, path segment, word, quoted text, command, pipeline, then the whole line"
+    )]
+    ExpandSelection,
+    #[strum(message = "Shrink the selection back to the previous expand step")]
+    ShrinkSelection,
     #[strum(message = "Do nothing (useful for unbinding a key)")]
     Nothing,
     #[strum(
@@ -318,7 +326,9 @@ impl KeyEventAction {
             KeyEventAction::InlineSuggestionDismiss => {
                 app.dismissed_inline_suggestion_buffer = Some(app.buffer.buffer().to_string());
                 app.inline_history_suggestion = None;
+                app.edit_prediction = None;
             }
+            KeyEventAction::EditPredictionAccept => app.accept_edit_prediction(),
             KeyEventAction::DismissRightClickMenu => {
                 app.right_click_popup_pos = None;
                 app.right_click_copy_target = None;
@@ -628,6 +638,7 @@ impl KeyEventAction {
                 // only releases it. Pressing Escape again must not take it back.
                 MouseMode::Smart => app.release_mouse(),
                 MouseMode::Simple => app.toggle_mouse_state(),
+                MouseMode::Select => app.mouse_grabbed_by_key = !app.mouse_grabbed_by_key,
                 MouseMode::Disabled => {}
             },
             KeyEventAction::Exit => {
@@ -938,6 +949,8 @@ impl KeyEventAction {
                 let len = app.buffer.buffer().len();
                 app.buffer.set_selection_range(0..len, false);
             }
+            KeyEventAction::ExpandSelection => app.expand_selection(),
+            KeyEventAction::ShrinkSelection => app.shrink_selection(),
             // https://github.com/theimpostor/osc
             // Normally the terminal emulator handles Ctrl+V
             // But if it doesn't it gives us an opportunity use OSC52 request system clibpoard!
@@ -1707,7 +1720,6 @@ fn keycodes_match(a: KeyCode, b: KeyCode) -> bool {
 /// | `Alt+f` / `Meta+f` | same four-way word-right group                    |
 /// | `Alt+Delete`     | `Alt+Delete`, `Meta+Delete`, `Alt+d`, `Meta+d`      |
 /// | `Alt+X` (other)  | `Alt+X`, `Meta+X`                                   |
-/// | `Home`           | `Home`, `Ctrl+a`                                    |
 /// | `End`            | `End`, `Ctrl+e`                                     |
 /// | anything else    | unchanged                                           |
 pub fn expand_variations_one(kem: KeyEventMatch) -> Vec<KeyEventMatch> {
@@ -1816,10 +1828,6 @@ pub fn expand_variations_one(kem: KeyEventMatch) -> Vec<KeyEventMatch> {
             // Alt+w / Meta+w (used as a Ctrl+w alias for word-delete-left).
             (Char('w'), m) if m == M::ALT => {
                 return vec![exact(Char('w'), M::ALT), exact(Char('w'), M::META)];
-            }
-            // Home → also Ctrl+a (Emacs move-beginning-of-line).
-            (Home, m) if m.is_empty() => {
-                return vec![exact(Home, M::empty()), exact(Char('a'), M::CONTROL)];
             }
             // End → also Ctrl+e (Emacs move-end-of-line).
             (End, m) if m.is_empty() => {
@@ -2512,6 +2520,12 @@ pub static DEFAULT_BINDINGS: LazyLock<Vec<Binding>> = LazyLock::new(|| {
             ContextVar::TabCompletionAvailable.into(),
             &[KeyEventAction::TabCompletionNextSuggestion],
         ),
+        // A visible edit prediction takes Tab before background completion.
+        Binding::new(
+            &[KC::Tab.into()],
+            ContextVar::EditPredictionAvailable.into(),
+            &[KeyEventAction::EditPredictionAccept],
+        ),
         Binding::new(
             &[KC::Tab.into()],
             ContextVar::TabCompletionBackgroundActive.into(),
@@ -2571,6 +2585,11 @@ pub static DEFAULT_BINDINGS: LazyLock<Vec<Binding>> = LazyLock::new(|| {
             &[KC::Escape.into()],
             ContextVar::TabCompletionWaiting.into(),
             &[KeyEventAction::EscapeToNormalMode],
+        ),
+        Binding::new(
+            &[KC::Escape.into()],
+            ContextVar::EditPredictionAvailable.into(),
+            &[KeyEventAction::InlineSuggestionDismiss],
         ),
         // TextSelected Esc must appear before the Default Esc binding so that
         // pressing Esc with a selection active clears the selection rather
@@ -2748,11 +2767,34 @@ pub static DEFAULT_BINDINGS: LazyLock<Vec<Binding>> = LazyLock::new(|| {
         ),
         Binding::new(
             &[
-                (M::CONTROL | M::SHIFT) + KC::Char('a').into(),
-                (M::SUPER | M::SHIFT) + KC::Char('a').into(),
+                M::CONTROL + KC::Char('a').into(),
+                M::SUPER + KC::Char('a').into(),
             ],
             ContextVar::Always.into(),
             &[KeyEventAction::SelectAll],
+        ),
+        // Option+Shift+= / Option+Shift+- (VS Code smart select). Terminals send
+        // the shifted char (`+`, `_`) or the base char with Shift. Without
+        // Option-as-Meta, macOS types `±` and `—` for these keys.
+        Binding::new(
+            &expand_variations![
+                M::ALT + KC::Char('+').into(),
+                (M::ALT | M::SHIFT) + KC::Char('+').into(),
+                (M::ALT | M::SHIFT) + KC::Char('=').into(),
+                KC::Char('±').into(),
+            ],
+            ContextVar::Always.into(),
+            &[KeyEventAction::ExpandSelection],
+        ),
+        Binding::new(
+            &expand_variations![
+                M::ALT + KC::Char('_').into(),
+                (M::ALT | M::SHIFT) + KC::Char('_').into(),
+                (M::ALT | M::SHIFT) + KC::Char('-').into(),
+                KC::Char('—').into(),
+            ],
+            ContextVar::Always.into(),
+            &[KeyEventAction::ShrinkSelection],
         ),
         Binding::new(
             &[
@@ -2763,12 +2805,7 @@ pub static DEFAULT_BINDINGS: LazyLock<Vec<Binding>> = LazyLock::new(|| {
             &[KeyEventAction::MoveLeftStartOfLineExtendSelection],
         ),
         Binding::new(
-            &expand_variations![
-                KC::Home.into(),
-                M::SUPER + KC::Left.into(),
-                M::CONTROL + KC::Char('a').into(),
-                M::SUPER + KC::Char('a').into(),
-            ],
+            &expand_variations![KC::Home.into(), M::SUPER + KC::Left.into(),],
             ContextVar::Always.into(),
             &[KeyEventAction::MoveLeftStartOfLine],
         ),
@@ -4593,6 +4630,8 @@ pub(crate) enum ContextVar {
     AgentModeError,
     #[strum(message = "An inline history suggestion is available to be accepted")]
     InlineSuggestionAvailable,
+    #[strum(message = "A Cursor Tab edit prediction is shown as an inline diff")]
+    EditPredictionAvailable,
     #[strum(message = "Cursor is at the end of the buffer")]
     CursorAtEnd,
     #[strum(message = "Cursor is at the end of the trimmed buffer")]
@@ -4723,6 +4762,7 @@ impl ContextVar {
                 matches!(app.content_mode, ContentMode::AgentError { .. })
             }
             ContextVar::InlineSuggestionAvailable => app.inline_history_suggestion.is_some(),
+            ContextVar::EditPredictionAvailable => app.visible_edit_prediction().is_some(),
             ContextVar::CursorAtEnd => app.buffer.is_cursor_at_end(),
             ContextVar::CursorAtEndTrimmed => app.buffer.is_cursor_at_trimmed_end(),
             ContextVar::CursorAtStart => app.buffer.is_cursor_at_start(),
