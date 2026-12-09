@@ -1,4 +1,4 @@
-Usage: flyline [OPTIONS] [COMMAND]
+Usage: hikou [OPTIONS] [COMMAND]
 
 Commands:
   set-agent-mode        Configure AI agent mode.
@@ -58,4 +58,4 @@ Options:
   -h, --help
           Print help (see a summary with '-h')
 
-Read more at https://github.com/HalFrgrd/flyline
+Read more at https://github.com/ducan-ne/hikou

@@ -933,7 +933,7 @@ impl App<'_> {
             content.write_tagged_line(
                 &TaggedLine::from_line(
                     Line::from(format!(
-                        "Mouse released: drag to select text, then copy. To give the mouse back to flyline, {resume}."
+                        "Mouse released: drag to select text, then copy. To give the mouse back to hikou, {resume}."
                     ))
                     .style(crate::settings().colour_palette.tutorial_hint()),
                     Tag::Normal,
@@ -1522,7 +1522,7 @@ impl App<'_> {
                 let hint = if let Some(setup_cmd) = suggested_setup_command {
                     format!("Press Enter to run `{}`.", setup_cmd)
                 } else {
-                    "Press Enter to run `flyline set-agent-mode --help`.".to_string()
+                    "Press Enter to run `hikou set-agent-mode --help`.".to_string()
                 };
                 content.write_tagged_span(&TaggedSpan::new(
                     Span::styled(hint, crate::settings().colour_palette.secondary_text()),
@@ -2696,6 +2696,7 @@ mod tests {
 
         let settings = Settings {
             num_suggestion_rows: 5,
+            suggestion_icons: false,
             ..Settings::default()
         };
         let mut content = Contents::new(40);
@@ -2785,7 +2786,10 @@ mod tests {
         let _guard = TEST_MOUSE_LOCK.lock().unwrap();
         mouse_state(|m| m.last_mouse_over_cell_semantic = None);
 
-        let settings = Settings::default();
+        let settings = Settings {
+            suggestion_icons: false,
+            ..Settings::default()
+        };
         let mut content = Contents::new(40);
 
         let mut sug1 = ProcessedSuggestion::new("sug1", "", "");
@@ -2858,7 +2862,10 @@ mod tests {
         let _guard = TEST_MOUSE_LOCK.lock().unwrap();
         mouse_state(|m| m.last_mouse_over_cell_semantic = None);
 
-        let settings = Settings::default();
+        let settings = Settings {
+            suggestion_icons: false,
+            ..Settings::default()
+        };
         let mut content = Contents::new(40);
 
         let mut sug1 = ProcessedSuggestion::new("sug1", "", "");
@@ -2949,6 +2956,7 @@ mod tests {
         // Set maximum number of suggestion rows to 5
         let settings = Settings {
             num_suggestion_rows: 5,
+            suggestion_icons: false,
             ..Settings::default()
         };
 
@@ -3037,7 +3045,10 @@ mod tests {
         };
         use crate::settings::Settings;
 
-        let settings = Settings::default();
+        let settings = Settings {
+            suggestion_icons: false,
+            ..Settings::default()
+        };
         let mut content = Contents::new(0);
 
         let builder = ActiveSuggestionsBuilder {
@@ -3095,7 +3106,10 @@ mod tests {
     fn test_render_auto_suggestions_loading_zero_width_does_not_panic() {
         use crate::settings::Settings;
 
-        let settings = Settings::default();
+        let settings = Settings {
+            suggestion_icons: false,
+            ..Settings::default()
+        };
         let mut content = Contents::new(0);
         let now = std::time::Instant::now();
         let wuc = flybuffer::SubString::new("", "").unwrap();
@@ -3132,7 +3146,10 @@ mod tests {
         use crate::settings::Settings;
 
         let _guard = TEST_MOUSE_LOCK.lock().unwrap();
-        let settings = Settings::default();
+        let settings = Settings {
+            suggestion_icons: false,
+            ..Settings::default()
+        };
         let mut content = Contents::new(40);
 
         let builder = ActiveSuggestionsBuilder {

@@ -16,10 +16,10 @@ pub use flycontent::palette::ColourTheme;
     Debug, Clone, Copy, PartialEq, Eq, Default, ValueEnum, serde::Serialize, serde::Deserialize,
 )]
 pub enum HistoryBackend {
-    /// Use Flyline's JSONL history file (~/.local/share/flyline/history.jsonl).
-    #[value(name = "flyline")]
-    #[serde(rename = "flyline")]
-    Flyline,
+    /// Use Hikou's JSONL history file (~/.local/share/hikou/history.jsonl).
+    #[value(name = "hikou")]
+    #[serde(rename = "hikou")]
+    Hikou,
     /// Use standard GNU Bash in-memory history.
     #[default]
     #[value(name = "bash")]
@@ -59,7 +59,7 @@ pub enum FuzzyMode {
     FolderPrefixes,
 }
 
-/// A single custom prompt animation registered with `flyline create-prompt-widget animation`.
+/// A single custom prompt animation registered with `hikou create-prompt-widget animation`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PromptAnimation {
     /// Name used as placeholder in prompt strings (e.g., `COOL_SPINNER`).
@@ -73,12 +73,12 @@ pub struct PromptAnimation {
     pub ping_pong: bool,
 }
 
-/// A custom prompt widget registered with `flyline create-prompt-widget`.
+/// A custom prompt widget registered with `hikou create-prompt-widget`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum PromptWidget {
     /// Show different text depending on whether mouse capture is enabled.
     MouseMode {
-        /// Name used as placeholder in prompt strings (e.g., `FLYLINE_MOUSE_MODE`).
+        /// Name used as placeholder in prompt strings (e.g., `HIKOU_MOUSE_MODE`).
         name: String,
         /// Text shown when mouse capture is enabled.
         enabled_text: String,
@@ -87,7 +87,7 @@ pub enum PromptWidget {
     },
     /// Copies the current command buffer to the clipboard when clicked.
     CopyBuffer {
-        /// Name used as placeholder in prompt strings (e.g., `FLYLINE_COPY_BUFFER`).
+        /// Name used as placeholder in prompt strings (e.g., `HIKOU_COPY_BUFFER`).
         name: String,
         /// Text shown in the prompt.
         text: String,
@@ -96,17 +96,17 @@ pub enum PromptWidget {
     /// because methods/helpers (e.g. `resolve_placeholder`) take `&PromptWidgetCustom`
     /// directly.
     Custom(PromptWidgetCustom),
-    /// Shows how long ago the flyline app last closed.
+    /// Shows how long ago the hikou app last closed.
     ///
     /// The elapsed duration is formatted as a compact human-readable string,
     /// for example `9.2s`, `1m23s`, `1h02m03s`, `1d20h43m`.
     LastCommandDuration {
-        /// Name used as placeholder in prompt strings (e.g., `FLYLINE_LAST_COMMAND_DURATION`).
+        /// Name used as placeholder in prompt strings (e.g., `HIKOU_LAST_COMMAND_DURATION`).
         name: String,
     },
     /// Show different text depending on whether the leader key is active.
     LeaderMode {
-        /// Name used as placeholder in prompt strings (e.g., `FLYLINE_LEADER_MODE`).
+        /// Name used as placeholder in prompt strings (e.g., `HIKOU_LEADER_MODE`).
         name: String,
         /// Text shown when the leader key is active.
         active_text: String,
@@ -115,7 +115,7 @@ pub enum PromptWidget {
     },
     /// Widget that displays the line number for multi-line continuation prompt.
     BufferLineNumber {
-        /// Name used as placeholder in prompt strings (e.g., `FLYLINE_PROMPT_LINE_NUMBER`).
+        /// Name used as placeholder in prompt strings (e.g., `HIKOU_PROMPT_LINE_NUMBER`).
         name: String,
     },
 }
@@ -192,7 +192,7 @@ pub enum MatrixAnimation {
     IdleSecs(u64),
 }
 
-/// Controls how flyline manages mouse capture.
+/// Controls how hikou manages mouse capture.
 #[derive(
     clap::ValueEnum,
     Debug,
@@ -213,14 +213,14 @@ pub enum MouseMode {
     /// user clicks above the viewport, re-enabled on any keypress or when focus is regained.
     /// Escape releases the mouse for terminal text selection; any other key takes it back.
     Smart,
-    /// The terminal keeps the mouse, so text selection always works. Flyline captures it only
+    /// The terminal keeps the mouse, so text selection always works. Hikou captures it only
     /// while a menu the user opened (Tab completion, history search, agent output, prompt
-    /// directories) is on screen. Escape toggles flyline mouse capture until the next prompt.
+    /// directories) is on screen. Escape toggles hikou mouse capture until the next prompt.
     #[default]
     Select,
 }
 
-/// How many shell integration escape codes (OSC 133 / OSC 633) flyline sends.
+/// How many shell integration escape codes (OSC 133 / OSC 633) hikou sends.
 #[derive(
     clap::ValueEnum,
     Debug,
@@ -329,7 +329,7 @@ pub struct Settings {
     /// position and selection. When `false`, mouse interaction with the buffer
     /// does not change the buffer selection or cursor position.
     pub select_with_mouse: bool,
-    /// Cursor appearance and animation settings (set via `flyline set-cursor`).
+    /// Cursor appearance and animation settings (set via `hikou set-cursor`).
     #[serde(rename = "cursor")]
     pub cursor_config: CursorConfig,
     /// Mouse capture mode.
@@ -340,9 +340,9 @@ pub struct Settings {
     ///   with `prefix`; the prefix is stripped before the buffer is sent to the command.
     #[serde(serialize_with = "serialize_agent_commands")]
     pub agent_commands: HashMap<Option<String>, AgentModeCommand>,
-    /// Custom prompt animations registered with `flyline create-prompt-widget animation`.
+    /// Custom prompt animations registered with `hikou create-prompt-widget animation`.
     pub custom_animations: HashMap<String, PromptAnimation>,
-    /// Custom prompt widgets registered with `flyline create-prompt-widget`.
+    /// Custom prompt widgets registered with `hikou create-prompt-widget`.
     pub custom_prompt_widgets: HashMap<String, PromptWidget>,
     /// Run matrix animation in the terminal background.
     pub matrix_animation: MatrixAnimation,
@@ -353,7 +353,7 @@ pub struct Settings {
     /// Shell integration escape codes level (OSC 133 / OSC 633).
     pub send_shell_integration_codes: ShellIntegrationLevel,
     /// Whether to request the use of extended (kitty-protocol) keyboard codes
-    /// during startup. Enabling this gives flyline more accurate keyboard
+    /// during startup. Enabling this gives hikou more accurate keyboard
     /// events on terminals that support the protocol; disable it if your
     /// terminal misbehaves when the request is sent. Enabled by default.
     pub enable_extended_key_codes: bool,
@@ -361,7 +361,7 @@ pub struct Settings {
     /// Enabled by default; pass `--enable-easter-eggs false` to disable.
     pub enable_easter_eggs: bool,
     /// Active colour theme preset (`dark` / `light`). Used for theme-aware
-    /// cursor fading; updated when `flyline set-style --default-theme` is run.
+    /// cursor fading; updated when `hikou set-style --default-theme` is run.
     pub colour_theme: ColourTheme,
     /// Configurable colour palette for UI elements.
     #[serde(rename = "palette")]
@@ -380,28 +380,28 @@ pub struct Settings {
     pub mouse_debug: bool,
     /// Whether to change the mouse cursor shape depending on what is hovered.
     pub mouse_change_shape: bool,
-    /// Path to Flyline JSONL history file.
+    /// Path to Hikou JSONL history file.
     #[serde(rename = "history.jsonl_path")]
     pub history_jsonl_path: PathBuf,
-    /// Timestamp of the most recent flyline app session close.
+    /// Timestamp of the most recent hikou app session close.
     ///
     /// Set to `Some(Instant::now())` immediately after each `app::get_command`
     /// call returns. Used by the `last-command-duration` prompt widget to
     /// compute and display the elapsed time since the last command.
     #[serde(skip)]
     pub last_app_closed_at: Option<std::time::Instant>,
-    /// Initial buffer content to pre-fill the command line when Flyline starts.
+    /// Initial buffer content to pre-fill the command line when Hikou starts.
     #[serde(skip)]
     pub initial_buffer: Option<String>,
     /// Resize logic strategy for cursor placement on window resize.
     pub resize_logic: ResizeLogic,
     /// Delay in milliseconds before performing delayed startup initialization (such as CPR and focus tracking).
     pub delayed_startup_ms: u64,
-    /// Marker printed when flyline inserts a newline because the previous output
+    /// Marker printed when hikou inserts a newline because the previous output
     /// did not end with one. Supports ANSI styling.
     /// An empty string disables the marker.
     pub newline_marker: String,
-    /// Configured history storage backend (flyline, bash, or atuin).
+    /// Configured history storage backend (hikou, bash, or atuin).
     #[serde(rename = "history.backend")]
     pub history_backend: HistoryBackend,
 }
@@ -416,14 +416,14 @@ impl Default for Settings {
             show_inline_history: true,
             auto_suggest: true,
             auto_suggest_inline: true,
-            cursor_suggest: false,
-            suggestion_icons: false,
+            cursor_suggest: true,
+            suggestion_icons: true,
             git_ref_mtime: true,
             flycomp: flycomp::FlycompSettings::default(),
             suggestion_sort_order: SuggestionSortOrder::default(),
             fuzzy_mode: FuzzyMode::default(),
             num_suggestion_rows: 12,
-            show_inline_history_metadata: true,
+            show_inline_history_metadata: false,
             auto_close_chars: true,
             select_with_mouse: true,
             cursor_config: CursorConfig::default(),
@@ -450,7 +450,7 @@ impl Default for Settings {
             initial_buffer: None,
             resize_logic: ResizeLogic::default(),
             delayed_startup_ms: 150,
-            newline_marker: "\x1b[31m[flyline inserted newline]\x1b[0m".to_string(),
+            newline_marker: String::new(),
             history_backend: HistoryBackend::default(),
         }
     }
@@ -458,9 +458,9 @@ impl Default for Settings {
 
 struct GlobalSettings(std::cell::UnsafeCell<Settings>);
 
-// SAFETY: only ever touched from Bash's main thread; flyline spawns no threads
+// SAFETY: only ever touched from Bash's main thread; hikou spawns no threads
 // and `spawn_subshell` forks. A lock here would deadlock rather than serialise,
-// because Bash re-enters the `flyline` builtin on that same thread.
+// because Bash re-enters the `hikou` builtin on that same thread.
 unsafe impl Sync for GlobalSettings {}
 
 static GLOBAL_SETTINGS: std::sync::LazyLock<GlobalSettings> =
@@ -471,7 +471,7 @@ static GLOBAL_SETTINGS: std::sync::LazyLock<GlobalSettings> =
 /// # Safety / Aliasing Rule
 /// Borrows must be short-lived and MUST NOT be held across calls into
 /// Bash FFI functions (`evaluate_shell_string`, `decode_prompt`, etc.),
-/// because Bash may re-enter `flyline` on the same thread.
+/// because Bash may re-enter `hikou` on the same thread.
 pub fn settings() -> &'static mut Settings {
     // SAFETY: single-threaded on Bash's main thread; see `GlobalSettings`'s `Sync` impl.
     unsafe { &mut *GLOBAL_SETTINGS.0.get() }
@@ -598,6 +598,15 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_opinionated_defaults() {
+        let settings = Settings::default();
+        assert!(settings.cursor_suggest);
+        assert!(settings.suggestion_icons);
+        assert!(!settings.show_inline_history_metadata);
+        assert!(settings.newline_marker.is_empty());
+    }
 
     #[test]
     fn test_settings_diff_default_has_no_non_defaults() {

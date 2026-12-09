@@ -39,14 +39,14 @@ RUN touch /home/john/.bashrc && \
     'alias ll="ls -alF"' \
     'export HISTTIMEFORMAT="%F %T  "' \
     'export HISTIGNORE="[ ]*:#*"' \
-    'PS1="\e[01;32m\u@\h\e[00m:\e[01;34m\w\e[00m\$ "' \
+    'PS1="\e[01;32m\u@my-hostname\e[00m:\e[01;34m\w\e[00m\$ "' \
     'RPS1=""' \
-    'enable flyline 2>/dev/null || enable -f /app/libflyline.so flyline' \
-    'flyline log set-level trace' \
-    'flyline editor --auto-close-chars false' \
-    'flyline editor --show-inline-history false' \
+    'enable hikou 2>/dev/null || enable -f /app/libhikou.so hikou' \
+    'hikou log set-level trace' \
+    'hikou editor --auto-close-chars false' \
+    'hikou editor --show-inline-history false' \
     'export PATH="/home/john/bin/:$PATH"' \
-    "flyline set-agent-mode --system-prompt \"Be concise. Answer with a JSON array of at most 3 items with objects containing: command and description. Command will be a bash command.\" --command '/home/john/bin/claude --effort low --print' " \
+    "hikou set-agent-mode --system-prompt \"Be concise. Answer with a JSON array of at most 3 items with objects containing: command and description. Command will be a bash command.\" --command '/home/john/bin/claude --effort low --print' " \
     >> /home/john/.bashrc
 
 # Install the mock claude executable: always sleeps 3 s then emits a fixed JSON array
@@ -186,5 +186,5 @@ RUN touch /home/john/.bash_history && \
 COPY tapes/demo_settings.tape .
 COPY tapes/demo_setup.tape .
 
-# Copy the Flyline shared library into the container
-COPY --from=flyline-extracted-library /libflyline.so .
+# Copy the Hikou shared library into the container
+COPY --from=hikou-extracted-library /libhikou.so .

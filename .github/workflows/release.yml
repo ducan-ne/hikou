@@ -44,27 +44,27 @@ jobs:
       matrix:
         include:
           # Linux (via cross)
-          - { target: x86_64-unknown-linux-gnu,   os: ubuntu-latest, build_tool: cross, lib: libflyline.so,    feature_flags: "",                        suffix: "" }
-          - { target: x86_64-unknown-linux-musl,  os: ubuntu-latest, build_tool: cross, lib: libflyline.so,    feature_flags: "",                        suffix: "" }
-          - { target: aarch64-unknown-linux-gnu,  os: ubuntu-latest, build_tool: cross, lib: libflyline.so,    feature_flags: "",                        suffix: "" }
-          - { target: aarch64-unknown-linux-musl, os: ubuntu-latest, build_tool: cross, lib: libflyline.so,    feature_flags: "",                        suffix: "" }
+          - { target: x86_64-unknown-linux-gnu,   os: ubuntu-latest, build_tool: cross, lib: libhikou.so,    feature_flags: "",                        suffix: "" }
+          - { target: x86_64-unknown-linux-musl,  os: ubuntu-latest, build_tool: cross, lib: libhikou.so,    feature_flags: "",                        suffix: "" }
+          - { target: aarch64-unknown-linux-gnu,  os: ubuntu-latest, build_tool: cross, lib: libhikou.so,    feature_flags: "",                        suffix: "" }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-latest, build_tool: cross, lib: libhikou.so,    feature_flags: "",                        suffix: "" }
           # Additional Linux architectures
-          - { target: armv7-unknown-linux-gnueabihf,  os: ubuntu-latest, build_tool: cross, lib: libflyline.so,    feature_flags: "",                        suffix: "" }
-          - { target: i686-unknown-linux-gnu,         os: ubuntu-latest, build_tool: cross, lib: libflyline.so,    feature_flags: "",                        suffix: "" }
-          - { target: riscv64gc-unknown-linux-gnu,    os: ubuntu-latest, build_tool: cross, lib: libflyline.so,    feature_flags: "",                        suffix: "" }
-          - { target: powerpc64le-unknown-linux-gnu,  os: ubuntu-latest, build_tool: cross, lib: libflyline.so,    feature_flags: "",                        suffix: "" }
+          - { target: armv7-unknown-linux-gnueabihf,  os: ubuntu-latest, build_tool: cross, lib: libhikou.so,    feature_flags: "",                        suffix: "" }
+          - { target: i686-unknown-linux-gnu,         os: ubuntu-latest, build_tool: cross, lib: libhikou.so,    feature_flags: "",                        suffix: "" }
+          - { target: riscv64gc-unknown-linux-gnu,    os: ubuntu-latest, build_tool: cross, lib: libhikou.so,    feature_flags: "",                        suffix: "" }
+          - { target: powerpc64le-unknown-linux-gnu,  os: ubuntu-latest, build_tool: cross, lib: libhikou.so,    feature_flags: "",                        suffix: "" }
           # Linux pre_bash_4_4
-          - { target: x86_64-unknown-linux-gnu,   os: ubuntu-latest, build_tool: cross, lib: libflyline.so,    feature_flags: "--features pre_bash_4_4", suffix: "_pre_bash_4_4" }
+          - { target: x86_64-unknown-linux-gnu,   os: ubuntu-latest, build_tool: cross, lib: libhikou.so,    feature_flags: "--features pre_bash_4_4", suffix: "_pre_bash_4_4" }
           # FreeBSD (via cross)
-          - { target: x86_64-unknown-freebsd,     os: ubuntu-latest, build_tool: cross, lib: libflyline.so,    feature_flags: "",                        suffix: "" }
+          - { target: x86_64-unknown-freebsd,     os: ubuntu-latest, build_tool: cross, lib: libhikou.so,    feature_flags: "",                        suffix: "" }
           # Android (via cross)
-          - { target: aarch64-linux-android,      os: ubuntu-latest, build_tool: cross, lib: libflyline.so,    feature_flags: "",                        suffix: "" }
-          - { target: x86_64-linux-android,       os: ubuntu-latest, build_tool: cross, lib: libflyline.so,    feature_flags: "",                        suffix: "" }
-          - { target: armv7-linux-androideabi,    os: ubuntu-latest, build_tool: cross, lib: libflyline.so,    feature_flags: "",                        suffix: "" }
-          - { target: i686-linux-android,         os: ubuntu-latest, build_tool: cross, lib: libflyline.so,    feature_flags: "",                        suffix: "" }
+          - { target: aarch64-linux-android,      os: ubuntu-latest, build_tool: cross, lib: libhikou.so,    feature_flags: "",                        suffix: "" }
+          - { target: x86_64-linux-android,       os: ubuntu-latest, build_tool: cross, lib: libhikou.so,    feature_flags: "",                        suffix: "" }
+          - { target: armv7-linux-androideabi,    os: ubuntu-latest, build_tool: cross, lib: libhikou.so,    feature_flags: "",                        suffix: "" }
+          - { target: i686-linux-android,         os: ubuntu-latest, build_tool: cross, lib: libhikou.so,    feature_flags: "",                        suffix: "" }
           # macOS (native cargo)
-          - { target: x86_64-apple-darwin,        os: macos-latest,  build_tool: cargo, lib: libflyline.dylib, feature_flags: "",                        suffix: "" }
-          - { target: aarch64-apple-darwin,       os: macos-latest,  build_tool: cargo, lib: libflyline.dylib, feature_flags: "",                        suffix: "" }
+          - { target: x86_64-apple-darwin,        os: macos-latest,  build_tool: cargo, lib: libhikou.dylib, feature_flags: "",                        suffix: "" }
+          - { target: aarch64-apple-darwin,       os: macos-latest,  build_tool: cargo, lib: libhikou.dylib, feature_flags: "",                        suffix: "" }
 
     steps:
       - name: Checkout
@@ -86,7 +86,7 @@ jobs:
 
       - name: Prepare release artifact
         run: |
-          ARCHIVE="libflyline-${{ github.ref_name }}-${{ matrix.target }}${{ matrix.suffix }}"
+          ARCHIVE="libhikou-${{ github.ref_name }}-${{ matrix.target }}${{ matrix.suffix }}"
           echo "ARCHIVE=$ARCHIVE" >> $GITHUB_ENV
 
       - name: Build archive
@@ -136,7 +136,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release edit "${{ needs.create-release.outputs.version }}" --prerelease --draft=false --repo HalFrgrd/flyline
+          gh release edit "${{ needs.create-release.outputs.version }}" --prerelease --draft=false --repo ducan-ne/hikou
 
   test-installation:
     name: test-installation (${{ matrix.target }})
@@ -152,7 +152,7 @@ jobs:
         uses: docker/setup-buildx-action@v4
       - name: Test installation
         env:
-          FLYLINE_INSTALL_VERSION: ${{ needs.create-release.outputs.version }}
+          HIKOU_INSTALL_VERSION: ${{ needs.create-release.outputs.version }}
         run: |
           docker buildx bake -f docker-bake.hcl ${{ matrix.target }}
 

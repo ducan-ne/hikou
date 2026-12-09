@@ -40,8 +40,8 @@ jobs:
       - name: Save built library artifact
         uses: actions/upload-artifact@v7
         with:
-          name: built-flyline-library
-          path: ${{ runner.temp }}/docker/build/libflyline.so
+          name: built-hikou-library
+          path: ${{ runner.temp }}/docker/build/libhikou.so
 
 
   bash-integration-tests:

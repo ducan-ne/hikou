@@ -1,10 +1,10 @@
 # PKGBUILD based on orhun's official AUR package: https://github.com/orhun/PKGBUILDs/blob/master/flyline/PKGBUILD
-pkgname=flyline
+pkgname=hikou
 pkgver=1.5.0
 pkgrel=1
 pkgdesc="A Bash plugin to replace readline for a modern line editing experience"
 arch=('x86_64' 'aarch64')
-url="https://github.com/HalFrgrd/flyline"
+url="https://github.com/ducan-ne/hikou"
 license=('MIT' 'GPL-3.0-only')
 depends=('bash' 'glibc' 'libgcc')
 makedepends=('cargo')

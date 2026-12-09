@@ -3,7 +3,7 @@ FROM demo-base AS demo-builder
 # Start with an empty history so the demo is deterministic.
 RUN : > /home/john/.bash_history && \
     printf '%s\n' \
-    'flyline editor --show-inline-history true' \
+    'hikou editor --show-inline-history true' \
     >> /home/john/.bashrc
 
 COPY tapes/demo_inline_history.tape .

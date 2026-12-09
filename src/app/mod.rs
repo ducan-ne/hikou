@@ -117,9 +117,15 @@ fn restore_terminal(write: &mut impl std::io::Write) {
     let reset = |code| Csi::Mode(DecMode::ResetDecPrivateMode(DecPrivateMode::Code(code)));
     let _ = write!(
         write,
-        "{}{}{}{}",
+        "{}{}{}{}{}{}{}{}{}{}",
         reset(DecPrivateModeCode::BracketedPaste),
         reset(DecPrivateModeCode::FocusTracking),
+        reset(DecPrivateModeCode::AnyEventMouse),
+        reset(DecPrivateModeCode::ButtonEventMouse),
+        reset(DecPrivateModeCode::MouseTracking),
+        reset(DecPrivateModeCode::SGRMouse),
+        crate::mouse_state::XtShiftEscape::Disable,
+        crate::mouse_state::PointerShape::Default,
         Csi::Keyboard(Keyboard::PopFlags(1)),
         Csi::Cursor(CsiCursor::CursorStyle(CursorStyle::Default))
     );
@@ -190,7 +196,7 @@ fn configure_terminal(extended_key_codes: bool, mouse_mode: &crate::settings::Mo
         set_mode(DecPrivateModeCode::BracketedPaste),
         Csi::Keyboard(Keyboard::PushFlags(flags))
     );
-    // The terminal cursor is a line while flyline edits; `restore_terminal`
+    // The terminal cursor is a line while hikou edits; `restore_terminal`
     // gives the terminal its default shape back.
     if crate::settings().cursor_config.backend() == crate::cursor::CursorBackend::Terminal {
         let _ = crate::flush_stdout!(
@@ -363,7 +369,7 @@ pub(crate) enum ContentMode {
     AgentOutputSelection(AiOutputSelection),
     /// AI command or JSON parsing failed; stores the error message and any raw output.
     /// When `suggested_setup_command` is set, an agent from the example file was found on PATH;
-    /// pressing Enter will run that `flyline set-agent-mode ...` command to configure it.
+    /// pressing Enter will run that `hikou set-agent-mode ...` command to configure it.
     AgentError {
         message: String,
         raw_output: String,
@@ -396,7 +402,7 @@ pub(crate) struct App<'a> {
         ratatui::Terminal<ratatui::backend::TerminaBackend<termina::PlatformTerminal>>,
     pub(super) mode: AppRunningState,
     pub(super) buffer: TextBuffer,
-    /// In `MouseMode::Select`, Escape gave the mouse to flyline for this prompt.
+    /// In `MouseMode::Select`, Escape gave the mouse to hikou for this prompt.
     pub(super) mouse_grabbed_by_key: bool,
     /// Expand selection steps, so shrink selection can go back.
     pub(super) smart_select: Option<SmartSelect>,
@@ -476,7 +482,7 @@ impl<'a> App<'a> {
                         .history_manager
                         .reload_from_bash_history(zsh_history_path.as_deref());
                 }
-                crate::settings::HistoryBackend::Flyline => {
+                crate::settings::HistoryBackend::Hikou => {
                     // We dont refresh it here often so that when we press Up
                     // we search through the history entires from this session
                     if long_lived.history_manager.is_empty() {
@@ -1280,12 +1286,18 @@ impl<'a> App<'a> {
 
         let exit_state = match self.mode {
             AppRunningState::Exiting(ExitState::WithCommand(cmd)) => {
-                if crate::settings().send_shell_integration_codes
-                    == settings::ShellIntegrationLevel::Full
-                {
-                    shell_integration::write_on_exit_codes(Some(&cmd)).unwrap_or_else(|e| {
-                        log::error!("Failed to write pre-execution escape codes: {}", e);
-                    });
+                match crate::settings().send_shell_integration_codes {
+                    settings::ShellIntegrationLevel::Full => {
+                        shell_integration::write_on_exit_codes(Some(&cmd)).unwrap_or_else(|e| {
+                            log::error!("Failed to write pre-execution escape codes: {}", e);
+                        });
+                    }
+                    settings::ShellIntegrationLevel::OnlyPromptPos => {
+                        shell_integration::write_on_exit_codes(None).unwrap_or_else(|e| {
+                            log::error!("Failed to write pre-execution escape codes: {}", e);
+                        });
+                    }
+                    settings::ShellIntegrationLevel::None => {}
                 }
 
                 log::info!("Exiting with command: {}", cmd);
@@ -1293,7 +1305,7 @@ impl<'a> App<'a> {
             }
             _ => {
                 if crate::settings().send_shell_integration_codes
-                    == settings::ShellIntegrationLevel::Full
+                    != settings::ShellIntegrationLevel::None
                 {
                     shell_integration::write_on_exit_codes(None).unwrap_or_else(|e| {
                         log::error!("Failed to write pre-execution escape codes: {}", e);
@@ -1383,7 +1395,7 @@ impl<'a> App<'a> {
     }
 
     /// In `MouseMode::Select` the terminal keeps the mouse for text selection,
-    /// except while a menu is open or Escape gave the mouse to flyline.
+    /// except while a menu is open or Escape gave the mouse to hikou.
     fn sync_select_mode_mouse(&mut self) {
         if crate::settings().mouse_mode != MouseMode::Select {
             return;
@@ -2200,20 +2212,20 @@ impl<'a> App<'a> {
             let setup_cmd = crate::agent_mode::parse_example_agent_commands()
                 .into_iter()
                 .find(|(cmd_name, _)| shell::backend().command_info(cmd_name).is_known())
-                .map(|(_, flyline_cmd)| {
+                .map(|(_, hikou_cmd)| {
                     format!(
                         "{}\n\n# Make sure you put the above command into your ~/.bashrc!",
-                        flyline_cmd
+                        hikou_cmd
                     )
                 });
 
             match setup_cmd {
                 Some(cmd) => (
-                    "Agent mode is not configured. However, flyline can set it up for you:".to_string(),
+                    "Agent mode is not configured. However, hikou can set it up for you:".to_string(),
                     Some(cmd),
                 ),
                 None => (
-                    "Agent mode is not configured. Run `flyline set-agent-mode --help` or see https://github.com/HalFrgrd/flyline#agent-mode".to_string(),
+                    "Agent mode is not configured. Run `hikou set-agent-mode --help` or see https://github.com/ducan-ne/hikou#agent-mode".to_string(),
                     setup_cmd,
                 )
             }
@@ -2284,13 +2296,16 @@ impl<'a> App<'a> {
             return;
         }
         let buf = self.buffer.buffer();
+        let feedback = &self.long_lived.cursor_tab_feedback;
         let cursor = self.buffer.cursor_byte_pos();
         match self.cursor_tab.prediction_for(buf) {
             Some(line) => match cursor_tab::appended_text(buf, cursor, line) {
                 Some(rest) => self.inline_history_suggestion = Some((None, rest.to_string())),
                 None => self.edit_prediction = Some(line.to_string()),
             },
-            None => self.cursor_tab.schedule(buf, cursor),
+            None => self
+                .cursor_tab
+                .schedule(buf, cursor, &self.edit_history, feedback),
         }
     }
 
@@ -2302,8 +2317,9 @@ impl<'a> App<'a> {
             .filter(|_| self.mode.is_running() && !self.any_completion_menu_visible())
     }
 
-    /// Replaces the command line with the shown edit prediction, puts the
-    /// cursor after the last change, and asks at once for the next edit.
+    /// Replaces the command line with the shown edit prediction and puts the
+    /// cursor after the last change. Cursor Tab then sees the accepted
+    /// prediction and asks for the next edit.
     pub(super) fn accept_edit_prediction(&mut self) {
         let Some(line) = self.visible_edit_prediction().map(str::to_string) else {
             return;
@@ -2320,7 +2336,6 @@ impl<'a> App<'a> {
                 .s
                 .to_string(),
         );
-        self.cursor_tab.schedule_now(&line, cursor);
     }
 
     /// The comment sections for a Cursor Tab request: the files in the cwd,
@@ -2411,7 +2426,7 @@ impl<'a> App<'a> {
                 edits: self.edit_history.records().to_vec(),
             });
         }
-        if !self.cursor_tab.poll() {
+        if !self.cursor_tab.poll(&self.long_lived.cursor_tab_feedback) {
             return false;
         }
         self.refresh_inline_suggestion();
@@ -2450,7 +2465,7 @@ impl<'a> App<'a> {
         // Build a human-readable representation of the full command being run.
         // Any word that contains a space is wrapped in single quotes, with any
         // embedded single quotes escaped using the shell '\'' idiom.
-        let command_display = {
+        let full_command_display = {
             let mut parts = cmd_args.clone();
             parts.push(final_arg.clone());
             parts
@@ -2465,7 +2480,13 @@ impl<'a> App<'a> {
                 .collect::<Vec<_>>()
                 .join(" ")
         };
-        log::info!("Running AI command: {}", command_display);
+        log::info!("Running AI command: {}", full_command_display);
+        // The on-screen status only names the program: the full invocation
+        // includes the system prompt and the buffer contents, which is noise.
+        let command_display = std::path::Path::new(&cmd_args[0])
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| cmd_args[0].clone());
         // Safety: the guard `!ai_command.is_empty()` at the call site ensures
         // cmd_args is non-empty, so split_first() always returns Some.
         let (prog, args) = cmd_args.split_first().expect("ai_command is non-empty");
@@ -2567,6 +2588,10 @@ impl<'a> App<'a> {
 
     fn on_possible_buffer_change(&mut self) {
         self.edit_history.observe(self.buffer.buffer());
+        self.cursor_tab.observe(
+            self.buffer.buffer(),
+            &mut self.long_lived.cursor_tab_feedback,
+        );
         if let ContentMode::AgentOutputSelection(ref mut selection) = self.content_mode {
             let current_buf = self.buffer.buffer();
             if current_buf != selection.last_buffer_content {
@@ -2967,8 +2992,8 @@ mod tests {
         let mut buffer = Buffer::empty(Rect::new(0, 0, 80, 5));
 
         // Prompt example:
-        // Line 0: "(0 26ms) hal-itx-pc …al/projects/flyline better_resizing(1844)" (62 chars)
-        let line0 = "(0 26ms) hal-itx-pc …al/projects/flyline better_resizing(1844)";
+        // Line 0: "(0 26ms) hal-itx-pc …al/projects/hikou better_resizing(1844)" (62 chars)
+        let line0 = "(0 26ms) hal-itx-pc …al/projects/hikou better_resizing(1844)ab";
         for (x, ch) in line0.chars().enumerate() {
             let s = ch.to_string();
             buffer[(x as u16, 0)].set_symbol(&s);

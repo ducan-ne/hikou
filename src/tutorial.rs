@@ -229,12 +229,12 @@ pub fn generate_tutorial_text(
                     Tag::Tutorial,
                 ),
                 ts_copiable(
-                    "flyline --version".to_string(),
+                    "hikou --version".to_string(),
                     ClipboardTypes::TutorialClickExample,
                 ),
             ]));
             lines.push(tl(Span::styled(
-                "• Exit the tutorial at any time with `flyline run-tutorial false`.",
+                "• Exit the tutorial at any time with `hikou run-tutorial false`.",
                 text_style,
             )));
             lines.push(tl(Span::styled(
@@ -245,7 +245,7 @@ pub fn generate_tutorial_text(
         TutorialStep::RecommendedSettings => {
             lines.push(tl(Span::styled("Recommended Settings", heading_style)));
             lines.push(tl(Span::styled(
-                "Flyline will detect your terminal and suggest optimal settings for the best experience:",
+                "Hikou will detect your terminal and suggest optimal settings for the best experience:",
                 text_style,
             )));
             lines.push(TaggedLine::from_line(Line::from(""), Tag::Tutorial));
@@ -297,7 +297,7 @@ pub fn generate_tutorial_text(
                     text_style,
                 )));
                 lines.push(tl(Span::styled(
-                    "  This enables better key disambiguation for flyline.",
+                    "  This enables better key disambiguation for hikou.",
                     text_style,
                 )));
             }
@@ -305,13 +305,13 @@ pub fn generate_tutorial_text(
             if *SHOULD_RECOMMEND_ZSH_HISTORY {
                 lines.push(TaggedLine::from_line(Line::from(""), Tag::Tutorial));
                 lines.push(tl(Span::styled(
-                    "💡 We detected that you use Zsh. Consider loading your Zsh history into flyline:",
+                    "💡 We detected that you use Zsh. Consider loading your Zsh history into hikou:",
                     text_style,
                 )));
                 lines.push(TaggedLine::from(vec![
                     TaggedSpan::new(Span::styled("    ", text_style), Tag::Tutorial),
                     ts_copiable(
-                        "flyline --load-zsh-history".to_string(),
+                        "hikou --load-zsh-history".to_string(),
                         ClipboardTypes::TutorialRecommendedSettings,
                     ),
                 ]));
@@ -340,7 +340,7 @@ pub fn generate_tutorial_text(
             lines.push(tl(Span::styled("Mouse Capture", heading_style)));
             lines.push(empty());
             lines.push(tl(Span::styled(
-                "Flyline needs to capture mouse events so that you can click to move your cursor, select suggestions, and hover for tooltips.",
+                "Hikou needs to capture mouse events so that you can click to move your cursor, select suggestions, and hover for tooltips.",
                 text_style,
             )));
             lines.push(empty());
@@ -358,7 +358,7 @@ pub fn generate_tutorial_text(
 
             lines.push(empty());
             lines.push(tl(Span::styled(
-                "Switch mouse interaction modes with `flyline mouse --mode smart/simple/disabled`.", //NO_FMT
+                "Switch mouse interaction modes with `hikou mouse --mode smart/simple/disabled`.", //NO_FMT
                 text_style,
             )));
 
@@ -375,7 +375,7 @@ pub fn generate_tutorial_text(
                 lines.push(TaggedLine::from(vec![
                     TaggedSpan::new(Span::styled("    ", text_style), Tag::Tutorial),
                     ts_copiable(
-                        "flyline create-prompt-widget mouse-mode --name MOUSE_MODE 'ON ' 'OFF' && RPS1=\" MOUSE_MODE $RPS1\"".to_string(),
+                        "hikou create-prompt-widget mouse-mode --name MOUSE_MODE 'ON ' 'OFF' && RPS1=\" MOUSE_MODE $RPS1\"".to_string(),
                         ClipboardTypes::TutorialMouseMode,
                     ),
                 ]));
@@ -413,7 +413,7 @@ pub fn generate_tutorial_text(
             lines.push(tl(Span::styled("Auto Suggestions", heading_style)));
             lines.push(empty());
             lines.push(tl(Span::styled(
-                "As you type, flyline shows Intellisense style auto-suggestions based on Bash tab completions.",
+                "As you type, hikou shows Intellisense style auto-suggestions based on Bash tab completions.",
                 text_style,
             )));
             lines.push(tl(Span::styled(
@@ -428,7 +428,7 @@ pub fn generate_tutorial_text(
             lines.push(TaggedLine::from(vec![
                 TaggedSpan::new(Span::styled("    ", text_style), Tag::Tutorial),
                 ts_copiable(
-                    "flyline suggestions --auto-suggest false".to_string(),
+                    "hikou suggestions --auto-suggest false".to_string(),
                     ClipboardTypes::TutorialAutoSuggest,
                 ),
             ]));
@@ -465,7 +465,7 @@ pub fn generate_tutorial_text(
             lines.push(TaggedLine::from(vec![
                 ts_text("Run "),
                 ts_copiable(
-                    "flyline key list".to_string(),
+                    "hikou key list".to_string(),
                     ClipboardTypes::TutorialKeybindingsList,
                 ),
                 ts_text(" to see all current keybindings."),
@@ -478,8 +478,7 @@ pub fn generate_tutorial_text(
             lines.push(TaggedLine::from(vec![
                 TaggedSpan::new(Span::styled("    ", text_style), Tag::Tutorial),
                 ts_copiable(
-                    "flyline key bind Enter fuzzyHistorySearch=fuzzyHistoryAcceptAndRun"
-                        .to_string(),
+                    "hikou key bind Enter fuzzyHistorySearch=fuzzyHistoryAcceptAndRun".to_string(),
                     ClipboardTypes::TutorialKeybindingsBind1,
                 ),
             ]));
@@ -491,7 +490,7 @@ pub fn generate_tutorial_text(
             lines.push(TaggedLine::from(vec![
                 TaggedSpan::new(Span::styled("    ", text_style), Tag::Tutorial),
                 ts_copiable(
-                    "flyline key bind Escape inlineSuggestionAvailable+cursorAtEnd=inlineSuggestionDismiss"
+                    "hikou key bind Escape inlineSuggestionAvailable+cursorAtEnd=inlineSuggestionDismiss"
                         .to_string(),
                     ClipboardTypes::TutorialKeybindingsBind2,
                 ),
@@ -504,7 +503,7 @@ pub fn generate_tutorial_text(
             lines.push(TaggedLine::from(vec![
                 TaggedSpan::new(Span::styled("    ", text_style), Tag::Tutorial),
                 ts_copiable(
-                    "flyline key bind Tab inlineSuggestionAvailable+cursorAtEnd=inlineSuggestionAccept".to_string(),
+                    "hikou key bind Tab inlineSuggestionAvailable+cursorAtEnd=inlineSuggestionAccept".to_string(),
                     ClipboardTypes::TutorialKeybindingsBind3,
                 ),
             ]));
@@ -542,14 +541,14 @@ pub fn generate_tutorial_text(
             lines.push(tl(Span::styled("Setting Theme Colours", heading_style)));
             lines.push(empty());
             lines.push(tl(Span::styled(
-                "Customise your colour theme with the `flyline set-style` command.",
+                "Customise your colour theme with the `hikou set-style` command.",
                 text_style,
             )));
             lines.push(tl(Span::styled("Examples:", text_style)));
             lines.push(TaggedLine::from(vec![
                 TaggedSpan::new(Span::styled(" ", text_style), Tag::Tutorial),
                 ts_copiable(
-                    "flyline set-style --default-theme dark".to_string(),
+                    "hikou set-style --default-theme dark".to_string(),
                     ClipboardTypes::TutorialSetColor1,
                 ),
                 ts_text(" (if your terminal background is dark)"),
@@ -557,7 +556,7 @@ pub fn generate_tutorial_text(
             lines.push(TaggedLine::from(vec![
                 TaggedSpan::new(Span::styled(" ", text_style), Tag::Tutorial),
                 ts_copiable(
-                    "flyline set-style --default-theme light".to_string(),
+                    "hikou set-style --default-theme light".to_string(),
                     ClipboardTypes::TutorialSetColor2,
                 ),
                 ts_text(" (if your terminal background is light)"),
@@ -565,14 +564,14 @@ pub fn generate_tutorial_text(
             lines.push(TaggedLine::from(vec![
                 TaggedSpan::new(Span::styled(" ", text_style), Tag::Tutorial),
                 ts_copiable(
-                    "flyline set-style matching-char=\"bold green\"".to_string(),
+                    "hikou set-style matching-char=\"bold green\"".to_string(),
                     ClipboardTypes::TutorialSetColor3,
                 ),
             ]));
             lines.push(TaggedLine::from(vec![
                 TaggedSpan::new(Span::styled(" ", text_style), Tag::Tutorial),
                 ts_copiable(
-                    "flyline set-style recognised-command=\"green\" unrecognised-command=\"bold red\"".to_string(),
+                    "hikou set-style recognised-command=\"green\" unrecognised-command=\"bold red\"".to_string(),
                     ClipboardTypes::TutorialSetColor4,
                 ),
             ]));
@@ -580,7 +579,7 @@ pub fn generate_tutorial_text(
             lines.push(TaggedLine::from(vec![
                 TaggedSpan::new(Span::styled("Run ", text_style), Tag::Tutorial),
                 ts_copiable(
-                    "flyline set-style --help".to_string(),
+                    "hikou set-style --help".to_string(),
                     ClipboardTypes::TutorialSetColor5,
                 ),
                 TaggedSpan::new(
@@ -594,7 +593,7 @@ pub fn generate_tutorial_text(
             lines.push(empty());
             if term_info::is_kitty() {
                 lines.push(tl(Span::styled(
-                    "⚠ Warning: You are running Kitty. The custom `flyline` cursor backend hides the terminal's native cursor, which stops Kitty from detecting prompt states and prompts you on exit. It is highly recommended to use the `terminal` backend instead.",
+                    "⚠ Warning: You are running Kitty. The custom `hikou` cursor backend hides the terminal's native cursor, which stops Kitty from detecting prompt states and prompts you on exit. It is highly recommended to use the `terminal` backend instead.",
                     ratatui::style::Style::default().fg(ratatui::style::Color::Red),
                 )));
                 lines.push(empty());
@@ -602,13 +601,13 @@ pub fn generate_tutorial_text(
             lines.push(TaggedLine::from(vec![
                 TaggedSpan::new(Span::styled("Use ", text_style), Tag::Tutorial),
                 ts_copiable(
-                    "flyline set-cursor --help".to_string(),
+                    "hikou set-cursor --help".to_string(),
                     ClipboardTypes::TutorialCursor0,
                 ),
                 ts_text(" to control how the cursor looks and animates."),
             ]));
             lines.push(tl(Span::styled(
-                "Style and effect options require the `flyline` cursor backend. The `terminal` backend leaves cursor rendering to your terminal emulator.",
+                "Style and effect options require the `hikou` cursor backend. The `terminal` backend leaves cursor rendering to your terminal emulator.",
                 text_style,
             )));
             lines.push(empty());
@@ -616,7 +615,7 @@ pub fn generate_tutorial_text(
             lines.push(TaggedLine::from(vec![
                 TaggedSpan::new(Span::styled(" ", text_style), Tag::Tutorial),
                 ts_copiable(
-                    "flyline set-cursor --backend terminal".to_string(),
+                    "hikou set-cursor --backend terminal".to_string(),
                     ClipboardTypes::TutorialCursor1,
                 ),
                 ts_text(" (your terminal emulator will render the cursor)"),
@@ -624,7 +623,7 @@ pub fn generate_tutorial_text(
             lines.push(TaggedLine::from(vec![
                 TaggedSpan::new(Span::styled(" ", text_style), Tag::Tutorial),
                 ts_copiable(
-                    "flyline set-cursor --backend flyline --style \"reverse\"".to_string(),
+                    "hikou set-cursor --backend hikou --style \"reverse\"".to_string(),
                     ClipboardTypes::TutorialCursor2,
                 ),
                 ts_text(" (invert the character under the cursor)"),
@@ -632,7 +631,7 @@ pub fn generate_tutorial_text(
             lines.push(TaggedLine::from(vec![
                 TaggedSpan::new(Span::styled(" ", text_style), Tag::Tutorial),
                 ts_copiable(
-                    "flyline set-cursor --backend flyline --style \"#ff4d00 on black bold\""
+                    "hikou set-cursor --backend hikou --style \"#ff4d00 on black bold\""
                         .to_string(),
                     ClipboardTypes::TutorialCursor3,
                 ),
@@ -641,7 +640,7 @@ pub fn generate_tutorial_text(
             lines.push(TaggedLine::from(vec![
                 TaggedSpan::new(Span::styled(" ", text_style), Tag::Tutorial),
                 ts_copiable(
-                    "flyline set-cursor --backend flyline --effect blink --effect-speed 2.0"
+                    "hikou set-cursor --backend hikou --effect blink --effect-speed 2.0"
                         .to_string(),
                     ClipboardTypes::TutorialCursor4,
                 ),
@@ -650,7 +649,7 @@ pub fn generate_tutorial_text(
             lines.push(TaggedLine::from(vec![
                 TaggedSpan::new(Span::styled(" ", text_style), Tag::Tutorial),
                 ts_copiable(
-                    "flyline set-cursor --backend flyline --style \"#33ccff\" --effect fade --effect-easing in-out-sine --interpolate-easing out-elastic --interpolate 2".to_string(),
+                    "hikou set-cursor --backend hikou --style \"#33ccff\" --effect fade --effect-easing in-out-sine --interpolate-easing out-elastic --interpolate 2".to_string(),
                     ClipboardTypes::TutorialCursor5,
                 ),
                 ts_text(" (RGB fade effect with smooth easing and bouncing interpolation when the cursor moves)"),
@@ -662,10 +661,10 @@ pub fn generate_tutorial_text(
                     Tag::Tutorial,
                 ),
                 ts_copiable(
-                    "flyline set-cursor --interpolate-easing ".to_string(),
+                    "hikou set-cursor --interpolate-easing ".to_string(),
                     ClipboardTypes::TutorialCursor6,
                 ),
-                ts_text(" for an example of flyline's dynamic tab completion descriptions!"),
+                ts_text(" for an example of hikou's dynamic tab completion descriptions!"),
             ]));
         }
         TutorialStep::AutoClosing => {
@@ -675,11 +674,11 @@ pub fn generate_tutorial_text(
             )));
             lines.push(empty());
             lines.push(tl(Span::styled(
-                "Flyline automatically inserts closing characters when you type an opening one.",
+                "Hikou automatically inserts closing characters when you type an opening one.",
                 text_style,
             )));
             lines.push(tl(Span::styled(
-                "Try typing `echo \"$(` and watch Flyline insert the closing `)\"` for you.",
+                "Try typing `echo \"$(` and watch Hikou insert the closing `)\"` for you.",
                 text_style,
             )));
             lines.push(tl(Span::styled(
@@ -693,7 +692,7 @@ pub fn generate_tutorial_text(
                     Tag::Tutorial,
                 ),
                 ts_copiable(
-                    "flyline editor --auto-close-chars true/false".to_string(), // NO_FMT
+                    "hikou editor --auto-close-chars true/false".to_string(), // NO_FMT
                     ClipboardTypes::TutorialAutoClose,
                 ),
                 TaggedSpan::new(Span::styled(".", text_style), Tag::Tutorial),
@@ -735,7 +734,7 @@ pub fn generate_tutorial_text(
             lines.push(tl(Span::styled("Agent Mode", heading_style)));
             lines.push(empty());
             lines.push(tl(Span::styled(
-                "Flyline can interface with your AI agent to help you write commands.",
+                "Hikou can interface with your AI agent to help you write commands.",
                 text_style,
             )));
             lines.push(tl(Span::styled(
@@ -754,7 +753,7 @@ pub fn generate_tutorial_text(
             ]));
             lines.push(empty());
             lines.push(TaggedLine::from(vec![
-                ts_text("When setting it up, you can specify a `--trigger-prefix`. If the buffer starts with this prefix, flyline will activate agent mode when you press "),
+                ts_text("When setting it up, you can specify a `--trigger-prefix`. If the buffer starts with this prefix, hikou will activate agent mode when you press "),
                 ts_key("Enter"),
                 ts_text("."),
             ]));
@@ -794,7 +793,7 @@ pub fn generate_tutorial_text(
             )));
             lines.push(empty());
             lines.push(tl(Span::styled(
-                "Feel free to explore and experiment with flyline's features.",
+                "Feel free to explore and experiment with hikou's features.",
                 text_style,
             )));
             lines.push(TaggedLine::from(vec![
@@ -802,12 +801,9 @@ pub fn generate_tutorial_text(
                     Span::styled("For more information, check out ", text_style),
                     Tag::Tutorial,
                 ),
-                ts_copiable(
-                    "flyline --help".to_string(),
-                    ClipboardTypes::TutorialRunHelp,
-                ),
+                ts_copiable("hikou --help".to_string(), ClipboardTypes::TutorialRunHelp),
                 TaggedSpan::new(
-                    Span::styled(" and https://github.com/HalFrgrd/flyline.", text_style),
+                    Span::styled(" and https://github.com/ducan-ne/hikou.", text_style),
                     Tag::Tutorial,
                 ),
             ]));

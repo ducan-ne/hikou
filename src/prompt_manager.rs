@@ -145,7 +145,7 @@ enum PromptSegment {
     },
     /// A clickable widget that copies the current command buffer to the clipboard.
     WidgetCopyBuffer { text: Vec<TaggedSpan<'static>> },
-    /// A widget that displays how long ago the flyline app last closed.
+    /// A widget that displays how long ago the hikou app last closed.
     ///
     /// The formatted text is computed once at construction time (when the
     /// `PromptStringBuilder` processes the widget name) and stored as a
@@ -272,7 +272,7 @@ struct PromptStringBuilder<'a> {
     cwd: Option<String>,
     /// Home directory, used to recognise `~`-prefixed path representations.
     home: Option<String>,
-    /// Timestamp of the most recent flyline app session close.
+    /// Timestamp of the most recent hikou app session close.
     /// Passed through to [`PromptSegment::WidgetLastCommandDuration`] so that
     /// the elapsed duration can be computed at render time.
     last_app_closed_at: Option<std::time::Instant>,
@@ -298,7 +298,7 @@ impl<'a> PromptStringBuilder<'a> {
         self
     }
 
-    /// Set the timestamp of the most recent flyline app session close.
+    /// Set the timestamp of the most recent hikou app session close.
     fn with_last_app_closed_at(mut self, t: Option<std::time::Instant>) -> Self {
         self.last_app_closed_at = t;
         self
@@ -1339,7 +1339,7 @@ impl PromptManager {
                         style,
                     )),
                     PromptSegment::Static(Span::styled(
-                        "Flyline thought the previous command was complete. ",
+                        "Hikou thought the previous command was complete. ",
                         style,
                     )),
                     PromptSegment::Static(Span::styled(
@@ -1397,10 +1397,10 @@ impl PromptManager {
             let mut all_widgets = widgets.to_vec();
             if !all_widgets
                 .iter()
-                .any(|w| w.name() == "FLYLINE_PROMPT_LINE_NUMBER")
+                .any(|w| w.name() == "HIKOU_PROMPT_LINE_NUMBER")
             {
                 all_widgets.push(PromptWidget::BufferLineNumber {
-                    name: "FLYLINE_PROMPT_LINE_NUMBER".to_string(),
+                    name: "HIKOU_PROMPT_LINE_NUMBER".to_string(),
                 });
             }
 
@@ -2827,11 +2827,11 @@ mod tests {
         // The widget name in a span should produce a WidgetLastCommandDuration segment
         // with a pre-computed text value ("0ns" when last_app_closed_at is None).
         let widget = PromptWidget::LastCommandDuration {
-            name: "FLYLINE_LAST_COMMAND_DURATION".to_string(),
+            name: "HIKOU_LAST_COMMAND_DURATION".to_string(),
         };
         let widgets = [widget];
         let builder = PromptStringBuilder::new(vec![], &widgets);
-        let segs = builder.expand_span_to_segments(Span::raw("FLYLINE_LAST_COMMAND_DURATION"));
+        let segs = builder.expand_span_to_segments(Span::raw("HIKOU_LAST_COMMAND_DURATION"));
         assert_eq!(segs.len(), 1);
         match &segs[0] {
             PromptSegment::WidgetLastCommandDuration { text, .. } => {
@@ -2892,13 +2892,13 @@ mod tests {
     #[test]
     fn test_expand_span_widget_leader_mode() {
         let widget = PromptWidget::LeaderMode {
-            name: "FLYLINE_LEADER_MODE".to_string(),
+            name: "HIKOU_LEADER_MODE".to_string(),
             active_text: "active".to_string(),
             inactive_text: "inactive".to_string(),
         };
         let widgets = [widget];
         let builder = PromptStringBuilder::new(vec![], &widgets);
-        let span = Span::raw("FLYLINE_LEADER_MODE");
+        let span = Span::raw("HIKOU_LEADER_MODE");
         let segs = builder.expand_span_to_segments(span);
         assert_eq!(segs.len(), 1);
         match &segs[0] {
@@ -2937,12 +2937,12 @@ mod tests {
 
         // Test custom widget expansion in PS2
         let widget = PromptWidget::BufferLineNumber {
-            name: "FLYLINE_PROMPT_LINE_NUMBER".to_string(),
+            name: "HIKOU_PROMPT_LINE_NUMBER".to_string(),
         };
         let widgets_list = [widget];
         let mut builder = PromptStringBuilder::new(vec![], &widgets_list);
         let parsed = builder
-            .expand_prompt_string("FLYLINE_PROMPT_LINE_NUMBER> ".to_string())
+            .expand_prompt_string("HIKOU_PROMPT_LINE_NUMBER> ".to_string())
             .unwrap();
         pm.ps2 = parsed.into_iter().next().unwrap();
 
@@ -2952,7 +2952,7 @@ mod tests {
 
         // Test ANSI color inheritance
         let green_span = Span::styled(
-            "FLYLINE_PROMPT_LINE_NUMBER",
+            "HIKOU_PROMPT_LINE_NUMBER",
             Style::default().fg(ratatui::style::Color::Green),
         );
         pm.ps2 = builder.expand_span_to_segments(green_span);

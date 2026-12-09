@@ -20,21 +20,21 @@
     in
     {
       overlays.default = final: _: {
-        flyline = final.callPackage ./nix/package.nix { };
+        hikou = final.callPackage ./nix/package.nix { };
       };
 
       nixosModules = {
-        flyline = import ./nix/module.nix;
-        default = self.nixosModules.flyline;
+        hikou = import ./nix/module.nix;
+        default = self.nixosModules.hikou;
       };
 
       packages = forAllSystems (pkgs: rec {
-        flyline = pkgs.callPackage ./nix/package.nix { };
-        default = flyline;
+        hikou = pkgs.callPackage ./nix/package.nix { };
+        default = hikou;
       });
 
       checks = lib.genAttrs supportedSystems (system: {
-        flyline = self.packages.${system}.flyline;
+        hikou = self.packages.${system}.hikou;
       });
 
       devShells = forAllSystems (pkgs: {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify that terminal focus reports cannot leak across Flyline prompt handoffs."""
+"""Verify that terminal focus reports cannot leak across Hikou prompt handoffs."""
 
 import argparse
 import errno
@@ -25,26 +25,27 @@ FOCUS_TRACKING_ENABLED = b"\x1b[?1004h"
 FOCUS_TRACKING_DISABLED = b"\x1b[?1004l"
 FOCUS_IN = b"\x1b[I"
 FOCUS_IN_ECHO = b"^[[I"
-STARTUP_MARKER = b"[flyline inserted newline]"
+STARTUP_MARKER = b"[hikou inserted newline]"
 
 
 def parse_arguments() -> argparse.Namespace:
-    """Parse the Bash and Flyline paths used by the integration test."""
+    """Parse the Bash and Hikou paths used by the integration test."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--bash", default="/bin/bash", type=Path)
-    parser.add_argument("--flyline", required=True, type=Path)
+    parser.add_argument("--hikou", required=True, type=Path)
     return parser.parse_args()
 
 
-def run_handoff_test(bash_path: Path, flyline_path: Path) -> str | None:
+def run_handoff_test(bash_path: Path, hikou_path: Path) -> str | None:
     """Return the visible leak description, or None when the handoff is clean."""
     # Create an isolated Bash configuration that starts focus tracking immediately.
-    with tempfile.TemporaryDirectory(prefix="flyline-focus-test-") as temporary_directory:
+    with tempfile.TemporaryDirectory(prefix="hikou-focus-test-") as temporary_directory:
         bashrc_path = Path(temporary_directory) / "bashrc"
         bashrc_path.write_text(
             f"PS1='$ '\n"
-            f"enable -f {shlex.quote(str(flyline_path))} flyline\n"
-            "flyline --set-delayed-startup-ms 0\n",
+            f"enable -f {shlex.quote(str(hikou_path))} hikou\n"
+            "hikou --set-delayed-startup-ms 0\n"
+            "hikou --set-newline-marker '[hikou inserted newline]'\n",
             encoding="utf-8",
         )
 
@@ -80,7 +81,7 @@ def run_handoff_test(bash_path: Path, flyline_path: Path) -> str | None:
         injection_offset: int | None = None
 
         try:
-            # Deliver FocusIn at the handoff boundary where a focused terminal can race Flyline's shutdown.
+            # Deliver FocusIn at the handoff boundary where a focused terminal can race Hikou's shutdown.
             while time.monotonic() < deadline:
                 readable, _, _ = select.select([terminal_fd], [], [], 0.05)
                 if readable:
@@ -119,7 +120,7 @@ def run_handoff_test(bash_path: Path, flyline_path: Path) -> str | None:
                 focus_echo_index = output.find(FOCUS_IN_ECHO, injection_offset or 0)
                 marker_index = output.find(STARTUP_MARKER, focus_echo_index + len(FOCUS_IN_ECHO))
                 if focus_echo_index >= 0 and marker_index >= 0:
-                    return "^[[I[flyline inserted newline]"
+                    return "^[[I[hikou inserted newline]"
                 if injected_at is not None and time.monotonic() - injected_at >= 1:
                     break
         finally:
@@ -133,9 +134,9 @@ def run_handoff_test(bash_path: Path, flyline_path: Path) -> str | None:
 
     # Distinguish an incomplete harness run from a clean handoff.
     if submission_offset is None:
-        return "Flyline did not enable focus tracking"
+        return "Hikou did not enable focus tracking"
     if injected_at is None:
-        return "Flyline did not disable focus tracking after Enter"
+        return "Hikou did not disable focus tracking after Enter"
     return None
 
 
@@ -144,7 +145,7 @@ def main() -> int:
     arguments = parse_arguments()
 
     # Report the user-visible failure without exposing terminal control bytes in CI logs.
-    failure = run_handoff_test(arguments.bash, arguments.flyline)
+    failure = run_handoff_test(arguments.bash, arguments.hikou)
     if failure is not None:
         print(f"FAIL: {failure}", file=sys.stderr)
         return 1

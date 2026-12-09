@@ -7,7 +7,7 @@ Set Width 1400
 Source demo_setup.tape
 
 Hide
-Type@40ms " flyline suggestions --auto-suggest true && shopt -s extglob && cd /home/john/project && clear"
+Type@40ms " hikou suggestions --auto-suggest true && shopt -s extglob && cd /home/john/project && clear"
 Enter
 Show
 

@@ -525,7 +525,7 @@ pub fn evaluate_shell_string(script: &str) -> Result<()> {
     unsafe {
         let script_cstr = std::ffi::CString::new(script)?;
         let allocated_ptr = bash_symbols::locked_xmalloc_cstr(&script_cstr);
-        let from_file_cstr = std::ffi::CString::new("flyline")?;
+        let from_file_cstr = std::ffi::CString::new("hikou")?;
 
         #[cfg(not(feature = "pre_bash_4_4"))]
         let flags = bash_symbols::SEVAL_NOHIST
@@ -770,7 +770,7 @@ pub fn get_cwd() -> String {
     unsafe {
         // get_working_directory returns a newly allocated string via savestring (using xmalloc)
         // (see mirror-bash/builtins/common.c:618). We must free it with locked_xfree.
-        let ptr = bash_symbols::get_working_directory(c"flyline".as_ptr());
+        let ptr = bash_symbols::get_working_directory(c"hikou".as_ptr());
         if ptr.is_null() {
             String::new()
         } else {

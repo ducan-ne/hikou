@@ -1856,9 +1856,9 @@ mod tests {
     }
 
     #[test]
-    fn test_flyline_help_clap() {
-        let cmd = parse_help(&read_fixture(&["flyline"]));
-        assert_eq!(cmd.name.as_deref(), Some("flyline"));
+    fn test_hikou_help_clap() {
+        let cmd = parse_help(&read_fixture(&["hikou"]));
+        assert_eq!(cmd.name.as_deref(), Some("hikou"));
 
         assert_contains_subcommands(
             &cmd,
@@ -1947,9 +1947,9 @@ mod tests {
     }
 
     #[test]
-    fn test_flyline_create_anim_help_clap() {
-        let cmd = parse_help(&read_fixture(&["flyline", "create-anim"]));
-        assert_eq!(cmd.name.as_deref(), Some("flyline"));
+    fn test_hikou_create_anim_help_clap() {
+        let cmd = parse_help(&read_fixture(&["hikou", "create-anim"]));
+        assert_eq!(cmd.name.as_deref(), Some("hikou"));
         assert!(
             cmd.description
                 .as_deref()

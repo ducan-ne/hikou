@@ -74,6 +74,7 @@ pub struct LongLived {
     pub history_manager: crate::history::HistoryManager,
     pub cancelled_command_history_manager: crate::history::HistoryManager,
     pub agent_prompt_history_manager: crate::history::HistoryManager,
+    pub(crate) cursor_tab_feedback: crate::cursor_tab::Feedback,
 }
 
 /// Resets `SIGCHLD` disposition to `SIG_DFL` (default action) using `sigaction(2)`.

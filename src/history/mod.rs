@@ -586,7 +586,7 @@ impl HistoryManager {
                 }
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                eprintln!("flyline: Zsh history file not found: {}", hist_path);
+                eprintln!("hikou: Zsh history file not found: {}", hist_path);
                 log::warn!("Zsh history file not found: {}", hist_path);
                 String::new()
             }
@@ -675,7 +675,7 @@ impl HistoryManager {
 
     /// Refreshes history entries incrementally from the active backend.
     ///
-    /// When using `HistoryBackend::Flyline`, queries ~/.local/share/flyline/history.jsonl.
+    /// When using `HistoryBackend::Hikou`, queries ~/.local/share/hikou/history.jsonl.
     pub fn refresh_jsonl_backend(&mut self) {
         let path = self.ensure_jsonl_repopulated_if_needed();
         let prev_offset = self.last_jsonl_read_offset.clone();
@@ -1829,7 +1829,7 @@ git status
 
     #[test]
     fn test_custom_history_file_path() {
-        let custom_path = std::path::PathBuf::from("/tmp/custom_flyline_history.jsonl");
+        let custom_path = std::path::PathBuf::from("/tmp/custom_hikou_history.jsonl");
         let hm = HistoryManager::new_empty_with_path(Some(custom_path.clone()));
         assert_eq!(hm.jsonl_path(), custom_path);
     }
@@ -1837,9 +1837,9 @@ git status
     #[test]
     fn test_change_jsonl_history_path_mid_session() {
         let file1 =
-            std::env::temp_dir().join(format!("flyline_test_mid1_{}.jsonl", uuid::Uuid::now_v7()));
+            std::env::temp_dir().join(format!("hikou_test_mid1_{}.jsonl", uuid::Uuid::now_v7()));
         let file2 =
-            std::env::temp_dir().join(format!("flyline_test_mid2_{}.jsonl", uuid::Uuid::now_v7()));
+            std::env::temp_dir().join(format!("hikou_test_mid2_{}.jsonl", uuid::Uuid::now_v7()));
         let _ = std::fs::remove_file(&file1);
         let _ = std::fs::remove_file(&file2);
 
@@ -1986,7 +1986,7 @@ clear
     #[test]
     fn test_refactored_jsonl_merging_and_repopulation() {
         let temp_file = std::env::temp_dir().join(format!(
-            "flyline_test_refactor_{}.jsonl",
+            "hikou_test_refactor_{}.jsonl",
             uuid::Uuid::now_v7()
         ));
         let _ = std::fs::remove_file(&temp_file);
@@ -2063,7 +2063,7 @@ clear
     #[test]
     fn test_pipestatus_omitted_when_same_as_exit_code() {
         let temp_dir = std::env::temp_dir();
-        let temp_file = temp_dir.join(format!("flyline_test_ps_{}.jsonl", uuid::Uuid::now_v7()));
+        let temp_file = temp_dir.join(format!("hikou_test_ps_{}.jsonl", uuid::Uuid::now_v7()));
         let mut manager = HistoryManager::new_empty_with_path(Some(temp_file.clone()));
 
         // 1. Single command where pipestatus equals exit code
@@ -2114,14 +2114,14 @@ clear
         );
         let meta = entry.metadata_mut();
         meta.id = Some("019fb53b-6666-70f1-a720-c242714e4a5f".to_string());
-        meta.cwd = Some("/home/hal/projects/flyline".to_string());
+        meta.cwd = Some("/home/hal/projects/hikou".to_string());
         meta.hostname = Some("hal-itx-pc".to_string());
         meta.duration_ns = Some(10000000);
         meta.exit_status = Some(0);
         meta.pipestatus = Some("0 32 0".to_string());
 
         let extra_info = entry.format_extra_info(None);
-        assert!(extra_info.contains("Directory: /home/hal/projects/flyline"));
+        assert!(extra_info.contains("Directory: /home/hal/projects/hikou"));
         assert!(extra_info.contains("Host: hal-itx-pc"));
         assert!(extra_info.contains(&format!(
             "Time: {}",
@@ -2136,7 +2136,7 @@ clear
     #[test]
     fn test_custom_history_session_isolation_until_fuzzy_refresh() {
         let temp_dir = std::env::temp_dir();
-        let temp_file = temp_dir.join(format!("flyline_test_hist_{}.jsonl", uuid::Uuid::now_v7()));
+        let temp_file = temp_dir.join(format!("hikou_test_hist_{}.jsonl", uuid::Uuid::now_v7()));
 
         let mut manager1 = HistoryManager::new_empty_with_path(Some(temp_file.clone()));
         assert!(manager1.is_empty());
@@ -2194,7 +2194,7 @@ clear
     fn test_user_scenario_d1_d2_d3_fuzzy_history() {
         let temp_dir = std::env::temp_dir();
         let temp_file = temp_dir.join(format!(
-            "flyline_test_user_hist_{}.jsonl",
+            "hikou_test_user_hist_{}.jsonl",
             uuid::Uuid::now_v7()
         ));
 
@@ -2276,7 +2276,7 @@ clear
             "git status",
             "cargo build --release",
             "cargo test --lib",
-            "cd /home/user/projects/flyline",
+            "cd /home/user/projects/hikou",
             "vim src/history/mod.rs",
             "ls -la",
             "git diff HEAD~1",
@@ -2286,7 +2286,7 @@ clear
             "npm run build",
             "pytest tests/",
             "systemctl status nginx",
-            "curl -s https://api.github.com/repos/HalFrgrd/flyline",
+            "curl -s https://api.github.com/repos/ducan-ne/hikou",
             "find . -name '*.rs' | wc -l",
         ];
 
@@ -2299,7 +2299,7 @@ clear
                 id: id.clone(),
                 timestamp: TimestampNanos::new(ts),
                 command: format!("{} # {}", cmd, i),
-                cwd: Some("/home/user/projects/flyline".to_string()),
+                cwd: Some("/home/user/projects/hikou".to_string()),
                 hostname: Some("workstation".to_string()),
                 session: format!("session-{}", i % 10),
             };
@@ -2321,7 +2321,7 @@ clear
     #[test]
     #[ignore]
     fn bench_history_jsonl_50k_load() {
-        let temp_dir = std::env::temp_dir().join(format!("flyline_bench_{}", uuid::Uuid::now_v7()));
+        let temp_dir = std::env::temp_dir().join(format!("hikou_bench_{}", uuid::Uuid::now_v7()));
         std::fs::create_dir_all(&temp_dir).unwrap();
         let jsonl_path = temp_dir.join("history.jsonl");
 

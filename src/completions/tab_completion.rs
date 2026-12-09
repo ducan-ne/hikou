@@ -15,7 +15,7 @@ use crate::grammar::QuoteType;
 use crate::iter_first_last::FirstLast;
 use crate::subshell_ipc;
 use crate::users;
-use crate::{cli::complete_flyline_args, shell};
+use crate::{cli::complete_hikou_args, shell};
 use flybuffer::SubString;
 use skim::fuzzy_matcher::arinae::ArinaeMatcher;
 
@@ -79,8 +79,8 @@ fn run_comp_spec_completion(
     let alias_expanded_word_under_cursor_end =
         alias_expanded_completion_context.word_under_cursor_end_context_relative();
 
-    if alias_expanded_command_word == "flyline" {
-        run_flyline_compspec(alias_expanded_completion_context)
+    if alias_expanded_command_word == "hikou" {
+        run_hikou_compspec(alias_expanded_completion_context)
     } else {
         let poss_completions = shell::backend().run_programmable_completions(
             alias_expanded_full_command,
@@ -123,19 +123,19 @@ fn run_comp_spec_completion(
     }
 }
 
-fn run_flyline_compspec(
+fn run_hikou_compspec(
     completion_context: tab_completion_context::CompletionContext,
 ) -> Option<ActiveSuggestionsBuilder> {
     let full_command = completion_context.context.as_ref();
     let cursor_byte_pos = completion_context.cursor_byte_pos_context_relative();
     let word_under_cursor = completion_context.word_under_cursor.as_ref();
 
-    // Flyline's own subcommand/flag completions are produced by
+    // Hikou's own subcommand/flag completions are produced by
     // clap_complete and are already escaped/finalized. Skip the
     // bash post-processing pipeline entirely and build
     // ProcssedSuggestions directly so descriptions (the help text
     // attached to each candidate) are preserved as-is.
-    match complete_flyline_args(full_command, word_under_cursor, cursor_byte_pos) {
+    match complete_hikou_args(full_command, word_under_cursor, cursor_byte_pos) {
         Ok(candidates) => {
             let quote_type = shell::find_quote_type(word_under_cursor);
 
@@ -185,7 +185,7 @@ fn run_flyline_compspec(
             Some(ActiveSuggestionsBuilder::from_processed(processed))
         }
         Err(e) => {
-            log::error!("Error generating flyline completions: {}", e);
+            log::error!("Error generating hikou completions: {}", e);
             None
         }
     }
@@ -1451,9 +1451,9 @@ mod tab_completion_tests {
 
         #[test]
         fn test_tilde_dot_completions() {
-            let temp_home = std::env::temp_dir().join(format!("flyline_test_home_{}", rand::random::<u32>()));
+            let temp_home = std::env::temp_dir().join(format!("hikou_test_home_{}", rand::random::<u32>()));
             std::fs::create_dir_all(&temp_home).unwrap();
-            unsafe { std::env::set_var("FLYLINE_TEST_HOME", temp_home.to_str().unwrap()); }
+            unsafe { std::env::set_var("HIKOU_TEST_HOME", temp_home.to_str().unwrap()); }
 
             let test_dot_file = temp_home.join(".test_dot_file");
             std::fs::write(&test_dot_file, "").unwrap();
@@ -2248,7 +2248,7 @@ mod tab_completion_tests {
 
         #[test]
         fn test_empty_folders_completion() {
-            let temp_dir = std::env::temp_dir().join(format!("flyline_test_empty_{}", rand::random::<u32>()));
+            let temp_dir = std::env::temp_dir().join(format!("hikou_test_empty_{}", rand::random::<u32>()));
             std::fs::create_dir_all(&temp_dir).unwrap();
             std::fs::create_dir(temp_dir.join("foo1")).unwrap();
             std::fs::create_dir(temp_dir.join("foo2")).unwrap();

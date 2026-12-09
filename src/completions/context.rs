@@ -121,7 +121,7 @@ impl<'a> CompletionContext<'a> {
             (wuc.starts_with('$') || wuc.starts_with("\"$")) && !wuc_looks_like_path;
 
         // We could just rely on CompType::CommandComp and let bash do this expansion
-        // but flyline is better and handles more edge cases around tilde expansion.
+        // but hikou is better and handles more edge cases around tilde expansion.
         // So we prioritize TildeExpansion over CommandComp if the word under cursor looks like it could be a tilde expansion.
         if wuc.starts_with('~') && !wuc.contains("/") {
             log::debug!("Detected tilde expansion context");
@@ -1799,11 +1799,11 @@ mod tests {
 
     #[test]
     fn test_env_var_at_start_but_not_end() {
-        let ctx = run_inline(r#"ll $HOME/projects/flyline/qwe\ asd/\$█"#);
+        let ctx = run_inline(r#"ll $HOME/projects/hikou/qwe\ asd/\$█"#);
 
         assert_eq!(
             ctx.word_under_cursor.as_ref(),
-            r#"$HOME/projects/flyline/qwe\ asd/\$"#
+            r#"$HOME/projects/hikou/qwe\ asd/\$"#
         );
 
         assert_eq!(

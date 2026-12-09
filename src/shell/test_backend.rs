@@ -32,8 +32,8 @@ impl TestBackend {
     pub fn new() -> Self {
         let pwd = std::env::current_dir()
             .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_else(|_| "/home/john/projects/flyline".to_string());
-        let home = std::env::var("FLYLINE_TEST_HOME").unwrap_or_else(|_| "/home/john".to_string());
+            .unwrap_or_else(|_| "/home/john/projects/hikou".to_string());
+        let home = std::env::var("HIKOU_TEST_HOME").unwrap_or_else(|_| "/home/john".to_string());
 
         let mut env = HashMap::new();
         env.insert("HOME".to_string(), home);
@@ -481,7 +481,7 @@ impl ShellBackend for TestBackend {
                 CompletionFlags::default(),
                 false,
             ))
-        } else if command_word == "flyline_testing" {
+        } else if command_word == "hikou_testing" {
             if full_command.contains("--big") {
                 let completions: Vec<String> =
                     (0..10000).map(|i| format!("--entry-{}", i)).collect();

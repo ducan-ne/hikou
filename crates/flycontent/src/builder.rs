@@ -1591,7 +1591,7 @@ mod tests {
             ("Paste", TestTag::RightClickPaste),
         ];
         let info_lines = [
-            "Flyline captures mouse input.",
+            "Hikou captures mouse input.",
             "Toggle mouse capture with Escape.",
         ];
         contents.draw_menu(
@@ -1616,7 +1616,7 @@ mod tests {
                 "      Cut                               ".to_string(),
                 "      Paste                             ".to_string(),
                 "     ───────────────────────────────────".to_string(),
-                "      Flyline captures mouse input.     ".to_string(),
+                "      Hikou captures mouse input.     ".to_string(),
                 "      Toggle mouse capture with Escape. ".to_string(),
                 "                                        ".to_string(),
                 "                                        ".to_string(),

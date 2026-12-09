@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::backend::{
-    HistoryJsonlEvent, append_jsonl_history_events, fetch_flyline_jsonl_history_from_offset,
+    HistoryJsonlEvent, append_jsonl_history_events, fetch_hikou_jsonl_history_from_offset,
 };
 use super::{HistoryEntry, HistoryManager, TimestampNanos};
 
@@ -20,7 +20,7 @@ fn is_sqlite_db_file(path: &Path) -> bool {
 }
 
 fn load_existing_jsonl_dedup_set(target_jsonl_path: &Path) -> HashSet<(u64, String)> {
-    fetch_flyline_jsonl_history_from_offset(target_jsonl_path, None)
+    fetch_hikou_jsonl_history_from_offset(target_jsonl_path, None)
         .map(|res| {
             res.events
                 .into_iter()
@@ -212,7 +212,7 @@ mod tests {
     #[test]
     fn test_import_bash_history_file() {
         let temp_dir =
-            std::env::temp_dir().join(format!("flyline_test_hist_{}", rand::random::<u64>()));
+            std::env::temp_dir().join(format!("hikou_test_hist_{}", rand::random::<u64>()));
         let _ = std::fs::create_dir_all(&temp_dir);
         let hist_file = temp_dir.join("bash_history");
         let target_jsonl = temp_dir.join("history.jsonl");
@@ -227,7 +227,7 @@ mod tests {
     #[test]
     fn test_import_zsh_history_file() {
         let temp_dir =
-            std::env::temp_dir().join(format!("flyline_test_zsh_hist_{}", rand::random::<u64>()));
+            std::env::temp_dir().join(format!("hikou_test_zsh_hist_{}", rand::random::<u64>()));
         let _ = std::fs::create_dir_all(&temp_dir);
         let hist_file = temp_dir.join("zsh_history");
         let target_jsonl = temp_dir.join("history.jsonl");
@@ -246,7 +246,7 @@ mod tests {
     #[test]
     fn test_import_history_idempotent() {
         let temp_dir =
-            std::env::temp_dir().join(format!("flyline_test_idempotent_{}", rand::random::<u64>()));
+            std::env::temp_dir().join(format!("hikou_test_idempotent_{}", rand::random::<u64>()));
         let _ = std::fs::create_dir_all(&temp_dir);
         let hist_file = temp_dir.join("bash_history_no_ts");
         let target_jsonl = temp_dir.join("history.jsonl");
@@ -264,7 +264,7 @@ mod tests {
     #[test]
     fn test_import_atuin_history() {
         let temp_dir =
-            std::env::temp_dir().join(format!("flyline_test_atuin_hist_{}", rand::random::<u64>()));
+            std::env::temp_dir().join(format!("hikou_test_atuin_hist_{}", rand::random::<u64>()));
         let _ = std::fs::create_dir_all(&temp_dir);
         let target_jsonl = temp_dir.join("history.jsonl");
 
@@ -279,10 +279,8 @@ mod tests {
 
     #[test]
     fn test_import_atuin_sqlite_file() {
-        let temp_dir = std::env::temp_dir().join(format!(
-            "flyline_test_atuin_sqlite_{}",
-            rand::random::<u64>()
-        ));
+        let temp_dir =
+            std::env::temp_dir().join(format!("hikou_test_atuin_sqlite_{}", rand::random::<u64>()));
         let _ = std::fs::create_dir_all(&temp_dir);
         let db_path = temp_dir.join("history.db");
         let target_jsonl = temp_dir.join("history.jsonl");

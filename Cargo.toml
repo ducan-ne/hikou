@@ -38,7 +38,7 @@ disallowed_methods = { level = "deny", priority = 1 }
 multiple_crate_versions = { level = "allow", priority = 1 }
 
 [package]
-name = "flyline"
+name = "hikou"
 version = "1.10.0"
 edition = "2024"
 

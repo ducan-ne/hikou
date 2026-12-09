@@ -414,7 +414,7 @@ mod tests {
     #[test]
     fn test_get_ref_mtime_in_dir_matching() {
         let temp_dir =
-            std::env::temp_dir().join(format!("flyline_test_git_{}", uuid::Uuid::now_v7()));
+            std::env::temp_dir().join(format!("hikou_test_git_{}", uuid::Uuid::now_v7()));
         std::fs::create_dir_all(&temp_dir).unwrap();
         let repo_root = temp_dir.canonicalize().unwrap();
         let sub_dir = repo_root.join("sub");

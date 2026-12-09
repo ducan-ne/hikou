@@ -1,6 +1,6 @@
 # Issue #802 (Arch Linux AUR / `undefined symbol: mi_free`):
 # Fix: Adding `CFLAGS+=' -ffat-lto-objects'` in PKGBUILD (_srcenv per Arch RFC 69) ensures
-# static C symbols in `libmimalloc-sys` are preserved during LTO, keeping `libflyline.so` self-contained.
+# static C symbols in `libmimalloc-sys` are preserved during LTO, keeping `libhikou.so` self-contained.
 
 FROM archlinux:latest
 
@@ -27,10 +27,10 @@ USER builder
 RUN makepkg --noconfirm -s
 
 USER root
-RUN pacman -U flyline-*.pkg.tar.zst --noconfirm
+RUN pacman -U hikou-*.pkg.tar.zst --noconfirm
 
 # Inspect dynamic symbol table of installed package for undefined mimalloc (mi_) symbols
-RUN nm -D /usr/lib/bash/libflyline.so | grep " U mi_" || true
+RUN nm -D /usr/lib/bash/libhikou.so | grep " U mi_" || true
 
-# Test loading the installed flyline package in interactive bash
-RUN script -q -c "bash -i -c 'enable -f /usr/lib/bash/libflyline.so flyline && echo \"SUCCESS: flyline AUR package loaded successfully!\"'" /dev/null
+# Test loading the installed hikou package in interactive bash
+RUN script -q -c "bash -i -c 'enable -f /usr/lib/bash/libhikou.so hikou && echo \"SUCCESS: hikou AUR package loaded successfully!\"'" /dev/null

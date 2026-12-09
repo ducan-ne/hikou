@@ -12,7 +12,7 @@ fn run_bash_version_test(docker_bash_version: &str) {
         .unwrap_or_else(|_| panic!("Test failed for Bash version: {}", docker_bash_version));
 
     println!(
-        "Successfully tested Bash {} with flyline",
+        "Successfully tested Bash {} with hikou",
         docker_bash_version
     );
 }

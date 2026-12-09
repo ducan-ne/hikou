@@ -6,20 +6,20 @@ variable "PRE_BASH_4_4_VERSION_MATRIX" {
     default = ["3.2.57"]
 }
 
-variable "FLYLINE_INSTALL_VERSION" {
+variable "HIKOU_INSTALL_VERSION" {
     default = null
 }
 
 target "builder" {
     context = "."
     dockerfile = "docker/builder.Dockerfile"
-    target = "flyline-builder"
+    target = "hikou-builder"
 }
 
 target "built-artifact" {
     context = "."
     dockerfile = "docker/builder.Dockerfile"
-    target = "flyline-built-artifact"
+    target = "hikou-built-artifact"
 }
 
 # example command:
@@ -28,21 +28,21 @@ target "extract-release-artifact" {
     context = "."
     output = ["type=local,dest=docker/build"]
     dockerfile = "docker/builder.Dockerfile"
-    target = "flyline-built-artifact"
+    target = "hikou-built-artifact"
 }
 
 target "extract-integration-test-build-artifact" {
     context = "."
     output = ["type=local,dest=docker/build-integration-test"]
     dockerfile = "docker/builder.Dockerfile"
-    target = "flyline-built-artifact"
+    target = "hikou-built-artifact"
 }
 
 target "extract-pre-bash-4-4-integration-test-build-artifact" {
     context = "."
     output = ["type=local,dest=docker/build-pre-bash-4-4-integration-test"]
     dockerfile = "docker/builder.Dockerfile"
-    target = "flyline-built-artifact"
+    target = "hikou-built-artifact"
     args = {
         CARGO_FEATURES = "pre_bash_4_4"
     }
@@ -51,7 +51,7 @@ target "extract-pre-bash-4-4-integration-test-build-artifact" {
 target "lib-tests" {
     context = "."
     dockerfile = "docker/builder.Dockerfile"
-    target = "flyline-lib-tests"
+    target = "hikou-lib-tests"
 }
 
 target "specific-bash-version" {
@@ -116,16 +116,16 @@ target "bash-integration-tests-pre-4-4" {
 
 
 
-# Runs `flyline --help` inside an interactive bash session, strips ANSI codes,
-# and outputs flyline_help.txt to the project root.
+# Runs `hikou --help` inside an interactive bash session, strips ANSI codes,
+# and outputs hikou_help.txt to the project root.
 target "extract-help-text" {
     context = "."
     contexts = {
         built-artifact = "target:built-artifact"
     }
     output = ["type=local,dest=./"]
-    dockerfile = "docker/flyline_help.Dockerfile"
-    target = "flyline-help-output"
+    dockerfile = "docker/hikou_help.Dockerfile"
+    target = "hikou-help-output"
 }
 
 
@@ -133,7 +133,7 @@ target "demo-base" {
     context = "."
     dockerfile = "docker/demo_base.Dockerfile"
     contexts = {
-        flyline-extracted-library = "target:built-artifact"
+        hikou-extracted-library = "target:built-artifact"
     }
 }
 
@@ -273,7 +273,7 @@ target "install-test-alpine" {
     context = "."
     dockerfile = "docker/install_test_alpine.Dockerfile"
     args = {
-        FLYLINE_INSTALL_VERSION = FLYLINE_INSTALL_VERSION
+        HIKOU_INSTALL_VERSION = HIKOU_INSTALL_VERSION
     }
 }
 
@@ -281,7 +281,7 @@ target "install-test-ubuntu" {
     context = "."
     dockerfile = "docker/install_test_ubuntu.Dockerfile"
     args = {
-        FLYLINE_INSTALL_VERSION = FLYLINE_INSTALL_VERSION
+        HIKOU_INSTALL_VERSION = HIKOU_INSTALL_VERSION
     }
 }
 
@@ -289,7 +289,7 @@ target "install-test-arch" {
     context = "."
     dockerfile = "docker/install_test_arch.Dockerfile"
     args = {
-        FLYLINE_INSTALL_VERSION = FLYLINE_INSTALL_VERSION
+        HIKOU_INSTALL_VERSION = HIKOU_INSTALL_VERSION
     }
 }
 
@@ -297,7 +297,7 @@ target "install-test-termux" {
     context = "."
     dockerfile = "docker/install_test_termux.Dockerfile"
     args = {
-        FLYLINE_INSTALL_VERSION = FLYLINE_INSTALL_VERSION
+        HIKOU_INSTALL_VERSION = HIKOU_INSTALL_VERSION
     }
 }
 
@@ -309,7 +309,7 @@ target "install-test-bash-3-2-57" {
     }
     dockerfile = "docker/install_test_bash_3.2.57.Dockerfile"
     args = {
-        FLYLINE_INSTALL_VERSION = FLYLINE_INSTALL_VERSION
+        HIKOU_INSTALL_VERSION = HIKOU_INSTALL_VERSION
     }
 }
 

@@ -42,8 +42,8 @@ fn lerp_rgb(from: (u8, u8, u8), to: (u8, u8, u8), t: f32) -> Color {
     ValueEnum, Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize,
 )]
 pub enum CursorBackend {
-    /// Flyline renders a custom animated block cursor.
-    Flyline,
+    /// Hikou renders a custom animated block cursor.
+    Hikou,
     /// The terminal emulator draws the cursor as a steady line (the default).
     #[default]
     Terminal,
@@ -119,7 +119,7 @@ pub enum CursorEffect {
     None,
 }
 
-/// Complete cursor configuration set by `flyline set-cursor`.
+/// Complete cursor configuration set by `hikou set-cursor`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CursorConfig {
     /// Which backend renders the cursor.  If `None`, the default is resolved

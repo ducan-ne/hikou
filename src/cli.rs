@@ -86,12 +86,12 @@ fn parse_idle_frame_rate(s: &str) -> Result<f64, String> {
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "flyline",
+    name = "hikou",
     styles = get_styles(),
     color = clap::ColorChoice::Auto,
-    after_help = "Read more at https://github.com/HalFrgrd/flyline",
+    after_help = "Read more at https://github.com/ducan-ne/hikou",
 )]
-struct FlylineArgs {
+struct HikouArgs {
     /// Show version information
     #[arg(long)]
     version: bool,
@@ -134,7 +134,7 @@ struct FlylineArgs {
     /// Delay in milliseconds before performing delayed startup initialization (such as CPR and focus tracking).
     #[arg(long = "set-delayed-startup-ms", value_name = "MS")]
     set_delayed_startup_ms: Option<u64>,
-    /// Marker shown when flyline inserts a newline because the previous output did not end with one.
+    /// Marker shown when hikou inserts a newline because the previous output did not end with one.
     /// Supports ANSI styling (e.g. `$'\e[1;33m%'`). Plain text uses the terminal's default foreground.
     /// Pass an empty string (`""`) to disable the marker.
     #[arg(long = "set-newline-marker", value_name = "TEXT")]
@@ -143,13 +143,13 @@ struct FlylineArgs {
     command: Option<Commands>,
 }
 
-pub fn complete_flyline_args(
+pub fn complete_hikou_args(
     raw_command: &str,
     wuc: &str,
     cursor_byte: usize,
 ) -> anyhow::Result<Vec<clap_complete::CompletionCandidate>> {
     let command_pre_wuc = raw_command_before_word_under_cursor(raw_command, wuc, cursor_byte)?;
-    log::info!("Completing flyline args after: {:?}", command_pre_wuc);
+    log::info!("Completing hikou args after: {:?}", command_pre_wuc);
 
     let current_dir = std::env::current_dir().ok();
     let current_dir_asdf = current_dir.as_ref().map(|p| p.to_path_buf());
@@ -218,7 +218,7 @@ pub fn complete_flyline_args(
         index
     );
 
-    let mut clap_command = FlylineArgs::command();
+    let mut clap_command = HikouArgs::command();
 
     match clap_complete::engine::complete(
         &mut clap_command,
@@ -342,11 +342,11 @@ enum Commands {
     ///
     /// To display elapsed time since the last command, use the
     /// `last-command-duration` prompt widget instead:
-    ///   flyline create-prompt-widget last-command-duration
+    ///   hikou create-prompt-widget last-command-duration
     ///
     /// Examples:
-    ///   flyline time
-    ///   flyline time --format "%Y-%m-%dT%H:%M:%S"
+    ///   hikou time
+    ///   hikou time --format "%Y-%m-%dT%H:%M:%S"
     #[command(name = "time", verbatim_doc_comment)]
     Time {
         /// Format string passed to Chrono's `strftime` formatter.
@@ -356,7 +356,7 @@ enum Commands {
     },
     /// Configure AI agent mode.
     ///
-    /// When Alt+Enter is pressed, flyline invokes COMMAND with the current buffer
+    /// When Alt+Enter is pressed, hikou invokes COMMAND with the current buffer
     /// (optionally prepended by SYSTEM_PROMPT) as the final argument.
     ///
     /// When --trigger-prefix is set, pressing Enter also activates agent mode
@@ -364,12 +364,12 @@ enum Commands {
     /// the buffer is sent to the command).
     ///
     /// Examples:
-    ///   flyline set-agent-mode \
+    ///   hikou set-agent-mode \
     ///     --system-prompt "Answer with a JSON array of at most 3 items with objects containing: command and description. Command will be a Bash command." \
     ///     --command 'copilot --reasoning-effort low --prompt'
-    ///   flyline set-agent-mode --trigger-prefix ": " --command 'copilot --reasoning-effort low --prompt'
+    ///   hikou set-agent-mode --trigger-prefix ": " --command 'copilot --reasoning-effort low --prompt'
     ///
-    /// See https://github.com/HalFrgrd/flyline/blob/master/examples/agent_mode.sh for more details and example usage.
+    /// See https://github.com/ducan-ne/hikou/blob/master/examples/agent_mode.sh for more details and example usage.
     #[command(
         name = "set-agent-mode",
         verbatim_doc_comment,
@@ -400,17 +400,17 @@ enum Commands {
     ///   mouse-mode             Shows different text depending on whether mouse capture is enabled.
     ///   copy-buffer            Shows clickable text that copies the current buffer to the clipboard.
     ///   custom                 Runs a shell command and displays its output.
-    ///   last-command-duration  Shows how long ago the flyline app last closed.
+    ///   last-command-duration  Shows how long ago the hikou app last closed.
     ///
     /// Examples:
-    ///   flyline create-prompt-widget animation --name "MY_ANIMATION" --fps 10  ⣾ ⣷ ⣯ ⣟ ⡿ ⢿ ⣻ ⣽
-    ///   flyline create-prompt-widget animation --name "john" --ping-pong --fps 5  '\e[33m\u' '\e[31m\u' '\e[35m\u' '\e[36m\u'
-    ///   flyline create-prompt-widget mouse-mode --name FLYLINE_MOUSE_MODE 'mouse is enabled' 'mouse is disabled'
-    ///   flyline create-prompt-widget copy-buffer --name COPY_BUFFER '[copy]'
-    ///   flyline create-prompt-widget custom --name CUSTOM_WIDGET1 --command 'run_something.sh' --placeholder prev
-    ///   flyline create-prompt-widget custom --name CUSTOM_WIDGET1 --command 'run_something.sh' --block
-    ///   flyline create-prompt-widget last-command-duration
-    ///   flyline create-prompt-widget last-command-duration --name LAST_CMD_DUR
+    ///   hikou create-prompt-widget animation --name "MY_ANIMATION" --fps 10  ⣾ ⣷ ⣯ ⣟ ⡿ ⢿ ⣻ ⣽
+    ///   hikou create-prompt-widget animation --name "john" --ping-pong --fps 5  '\e[33m\u' '\e[31m\u' '\e[35m\u' '\e[36m\u'
+    ///   hikou create-prompt-widget mouse-mode --name HIKOU_MOUSE_MODE 'mouse is enabled' 'mouse is disabled'
+    ///   hikou create-prompt-widget copy-buffer --name COPY_BUFFER '[copy]'
+    ///   hikou create-prompt-widget custom --name CUSTOM_WIDGET1 --command 'run_something.sh' --placeholder prev
+    ///   hikou create-prompt-widget custom --name CUSTOM_WIDGET1 --command 'run_something.sh' --block
+    ///   hikou create-prompt-widget last-command-duration
+    ///   hikou create-prompt-widget last-command-duration --name LAST_CMD_DUR
     #[command(name = "create-prompt-widget", verbatim_doc_comment)]
     CreatePromptWidget {
         #[command(subcommand)]
@@ -430,12 +430,12 @@ enum Commands {
     ///   markdown-code, key-sequence-style, selected-text, bash-reserved
     ///
     /// Examples:
-    ///   flyline set-style --default-theme dark
-    ///   flyline set-style inline-suggestion="dim italic"
-    ///   flyline set-style matching-char="bold green"
-    ///   flyline set-style --default-theme light matching-char="bold blue"
-    ///   flyline set-style recognised-command="green" unrecognised-command="bold red"
-    ///   flyline set-style secondary-text="dim" tutorial-hint="bold italic"
+    ///   hikou set-style --default-theme dark
+    ///   hikou set-style inline-suggestion="dim italic"
+    ///   hikou set-style matching-char="bold green"
+    ///   hikou set-style --default-theme light matching-char="bold blue"
+    ///   hikou set-style recognised-command="green" unrecognised-command="bold red"
+    ///   hikou set-style secondary-text="dim" tutorial-hint="bold italic"
     #[command(
         name = "set-style",
         verbatim_doc_comment,
@@ -463,14 +463,14 @@ enum Commands {
     /// the cursor.
     ///
     /// Examples:
-    ///   flyline set-cursor --backend flyline
-    ///   flyline set-cursor --style "reverse"
-    ///   flyline set-cursor --style "red"
-    ///   flyline set-cursor --style "pink on white"
-    ///   flyline set-cursor --interpolate 16 --interpolate-easing out-cubic
-    ///   flyline set-cursor --effect blink --effect-speed 2.0
-    ///   flyline set-cursor --effect fade --effect-easing in-out-sine
-    ///   flyline set-cursor --interpolate none
+    ///   hikou set-cursor --backend hikou
+    ///   hikou set-cursor --style "reverse"
+    ///   hikou set-cursor --style "red"
+    ///   hikou set-cursor --style "pink on white"
+    ///   hikou set-cursor --interpolate 16 --interpolate-easing out-cubic
+    ///   hikou set-cursor --effect blink --effect-speed 2.0
+    ///   hikou set-cursor --effect fade --effect-easing in-out-sine
+    ///   hikou set-cursor --interpolate none
     #[command(
         name = "set-cursor",
         verbatim_doc_comment,
@@ -478,7 +478,7 @@ enum Commands {
     )]
     SetCursor {
         /// Cursor rendering backend.  `terminal` (the default) uses the terminal's
-        /// cursor as a steady line; `flyline` renders a custom animated block cursor.
+        /// cursor as a steady line; `hikou` renders a custom animated block cursor.
         #[arg(long)]
         backend: Option<cursor::CursorBackend>,
         /// Interpolation speed (1/second), or `none` to disable
@@ -505,9 +505,9 @@ enum Commands {
     },
     /// Manage keybindings.
     ///
-    /// Use 'flyline key bind <KEY> <CONTEXT_EXPR>=<ACTION>' to bind a key sequence to an action.
-    /// Use 'flyline key list' to view all current bindings.
-    /// Use 'flyline key remap <FROM> <TO>' to translate one key or modifier to another before
+    /// Use 'hikou key bind <KEY> <CONTEXT_EXPR>=<ACTION>' to bind a key sequence to an action.
+    /// Use 'hikou key list' to view all current bindings.
+    /// Use 'hikou key remap <FROM> <TO>' to translate one key or modifier to another before
     /// bindings are matched.
     ///
     /// KEY is a combination like "Ctrl+Enter", "Alt+Left", or "F1".
@@ -524,12 +524,12 @@ enum Commands {
     ///   Modifier:<name> (e.g. Modifier:LeftShift, Modifier:RightCtrl,
     ///   Modifier:LeftAlt, Modifier:LeftSuper).
     ///
-    /// Tab completion is available: type 'flyline key bind <KEY> <Tab>' to browse
+    /// Tab completion is available: type 'hikou key bind <KEY> <Tab>' to browse
     /// all available context variables and actions interactively.
     ///
     /// Examples:
-    ///   flyline key bind Ctrl+Enter always=submitOrNewline
-    ///   flyline key list
+    ///   hikou key bind Ctrl+Enter always=submitOrNewline
+    ///   hikou key list
     #[command(name = "key", verbatim_doc_comment, arg_required_else_help = true)]
     Key {
         /// Show the last key event and dispatched action above the prompt.
@@ -544,10 +544,10 @@ enum Commands {
     /// Logging commands: dump, configure level, or stream logs.
     ///
     /// Examples:
-    ///   flyline log dump
-    ///   flyline log set-level debug
-    ///   flyline log stream /tmp/flyline.log
-    ///   flyline log stream terminal
+    ///   hikou log dump
+    ///   hikou log set-level debug
+    ///   hikou log stream /tmp/hikou.log
+    ///   hikou log stream terminal
     #[command(name = "log", verbatim_doc_comment)]
     Log {
         #[command(subcommand)]
@@ -558,8 +558,8 @@ enum Commands {
     /// Pass `false` to disable the tutorial.
     ///
     /// Examples:
-    ///   flyline run-tutorial
-    ///   flyline run-tutorial false
+    ///   hikou run-tutorial
+    ///   hikou run-tutorial false
     #[command(name = "run-tutorial", verbatim_doc_comment)]
     RunTutorial {
         /// Enable or disable the tutorial. Defaults to `true`.
@@ -573,10 +573,10 @@ enum Commands {
     /// and drags change the buffer cursor and selection.
     ///
     /// Examples:
-    ///   flyline editor --auto-close-chars false
-    ///   flyline editor --show-inline-history false
-    ///   flyline editor --select-with-mouse false
-    ///   flyline editor --auto-close-chars true --select-with-mouse true
+    ///   hikou editor --auto-close-chars false
+    ///   hikou editor --show-inline-history false
+    ///   hikou editor --select-with-mouse false
+    ///   hikou editor --auto-close-chars true --select-with-mouse true
     #[command(name = "editor", verbatim_doc_comment, arg_required_else_help = true)]
     Editor {
         /// Enable automatic closing character insertion (e.g. insert `)` after `(`).
@@ -597,29 +597,29 @@ enum Commands {
     /// Configure history backend and behavior.
     ///
     /// Examples:
-    ///   flyline history import /path/to/history_file
-    ///   flyline history --backend flyline
-    ///   flyline history --backend bash
+    ///   hikou history import /path/to/history_file
+    ///   hikou history --backend hikou
+    ///   hikou history --backend bash
     #[command(name = "history", verbatim_doc_comment, arg_required_else_help = true)]
     History {
         /// Subcommand for history operations (e.g. import).
         #[command(subcommand)]
         subcommand: Option<HistorySubcommands>,
 
-        /// Select the history storage backend (flyline or bash).
+        /// Select the history storage backend (hikou or bash).
         #[arg(long = "backend", value_enum)]
         backend: Option<crate::settings::HistoryBackend>,
 
-        /// Specify a custom path for Flyline's JSONL history file (defaults to ~/.local/share/flyline/history.jsonl)
+        /// Specify a custom path for Hikou's JSONL history file (defaults to ~/.local/share/hikou/history.jsonl)
         #[arg(long = "jsonl-path", value_name = "PATH")]
         jsonl_path: Option<String>,
     },
     /// Configure suggestion behavior.
     ///
     /// Examples:
-    ///   flyline suggestions --auto-suggest false
-    ///   flyline suggestions --num-suggestion-rows 10
-    ///   flyline suggestions --auto-suggest true --num-suggestion-rows 12
+    ///   hikou suggestions --auto-suggest false
+    ///   hikou suggestions --num-suggestion-rows 10
+    ///   hikou suggestions --auto-suggest true --num-suggestion-rows 12
     #[command(
         name = "suggestions",
         verbatim_doc_comment,
@@ -635,9 +635,9 @@ enum Commands {
         /// Enable or disable background completions strictly for inline ghost text (no popup menu).
         #[arg(long = "auto-suggest-inline", default_missing_value = "true", num_args = 0..=1)]
         auto_suggest_inline: Option<bool>,
-        /// Enable or disable Cursor Tab inline suggestions when history and tab completion give none.
-        /// Uses the local Cursor login.
-        #[arg(long = "cursor-suggest", default_missing_value = "true", num_args = 0..=1)]
+        /// Enable or disable AI inline suggestions when history and tab completion give none.
+        /// Uses the locally configured AI backend.
+        #[arg(long = "ai-suggest", visible_alias = "cursor-suggest", default_missing_value = "true", num_args = 0..=1)]
         cursor_suggest: Option<bool>,
         /// Enable or disable Nerd Font icons before completion suggestions. Needs a Nerd Font.
         #[arg(long = "icons", default_missing_value = "true", num_args = 0..=1)]
@@ -664,7 +664,7 @@ enum Commands {
         #[arg(long = "num-suggestion-rows", value_name = "NUM")]
         num_suggestion_rows: Option<u16>,
         /// Directory where flycomp output should be saved.
-        /// You should source the completions from this directory in your bashrc so flyline can use them next time.
+        /// You should source the completions from this directory in your bashrc so hikou can use them next time.
         #[arg(long = "flycomp-output", value_name = "DIR", hide = true)]
         flycomp_output: Option<String>,
         /// Blacklist of command words for which flycomp prompt should be bypassed.
@@ -693,20 +693,20 @@ enum Commands {
     /// Display the changelog of user-facing changes.
     ///
     /// Examples:
-    ///   flyline changelog
+    ///   hikou changelog
     #[command(name = "changelog", verbatim_doc_comment)]
     Changelog,
-    /// Display instructions to upgrade flyline.
+    /// Display instructions to upgrade hikou.
     ///
     /// Examples:
-    ///   flyline upgrade
+    ///   hikou upgrade
     #[command(name = "upgrade", verbatim_doc_comment)]
     Upgrade,
     /// View active session settings and inspect differences from defaults.
     ///
     /// Examples:
-    ///   flyline settings
-    ///   flyline settings --all
+    ///   hikou settings
+    ///   hikou settings --all
     #[command(name = "settings", verbatim_doc_comment)]
     Settings {
         /// Show all settings, including those at their default values.
@@ -731,7 +731,7 @@ enum SuggestionsSubcommands {
 
 #[derive(Subcommand, Debug)]
 enum HistorySubcommands {
-    /// Import bash/zsh history file or Atuin SQLite database into Flyline JSONL history.
+    /// Import bash/zsh history file or Atuin SQLite database into Hikou JSONL history.
     #[command(name = "import")]
     Import {
         /// Path to the bash/zsh history file or Atuin SQLite DB to import. If omitted, imports from default Atuin SQLite database.
@@ -773,10 +773,10 @@ enum KeySubcommands {
     ///   editingBufferMode.
     ///
     /// Examples:
-    ///   flyline key bind Ctrl+Enter always=submitOrNewline
-    ///   flyline key bind Tab inlineSuggestionAvailable+cursorAtEnd=inlineSuggestionAccept
-    ///   flyline key bind Alt+Left always=moveLeftOneWordPart
-    ///   flyline key bind Ctrl+g 'always=insertString(git checkout -b )'  # Must be quoted to avoid shell syntax errors
+    ///   hikou key bind Ctrl+Enter always=submitOrNewline
+    ///   hikou key bind Tab inlineSuggestionAvailable+cursorAtEnd=inlineSuggestionAccept
+    ///   hikou key bind Alt+Left always=moveLeftOneWordPart
+    ///   hikou key bind Ctrl+g 'always=insertString(git checkout -b )'  # Must be quoted to avoid shell syntax errors
     #[command(
         name = "bind",
         verbatim_doc_comment,
@@ -812,9 +812,9 @@ enum KeySubcommands {
     /// be remapped to modifiers.
     ///
     /// Examples:
-    ///   flyline key remap tab z       # pressing Tab acts like pressing z
-    ///   flyline key remap alt ctrl    # pressing Alt acts like pressing Ctrl
-    ///   flyline key remap ctrl alt    # combined with above: swap Ctrl and Alt
+    ///   hikou key remap tab z       # pressing Tab acts like pressing z
+    ///   hikou key remap alt ctrl    # pressing Alt acts like pressing Ctrl
+    ///   hikou key remap ctrl alt    # combined with above: swap Ctrl and Alt
     #[command(name = "remap", verbatim_doc_comment, arg_required_else_help = true)]
     Remap {
         /// The key or modifier to remap from (e.g. "tab", "alt").
@@ -831,8 +831,8 @@ enum LogSubcommands {
     /// Dump all in-memory log entries to stdout.
     ///
     /// Examples:
-    ///   flyline log dump
-    ///   flyline log dump --last 5s
+    ///   hikou log dump
+    ///   hikou log dump --last 5s
     #[command(name = "dump", verbatim_doc_comment)]
     Dump {
         /// Only show log entries from the last duration (e.g. 5s, 2m, 1h)
@@ -842,8 +842,8 @@ enum LogSubcommands {
     /// Copy in-memory log entries to the clipboard.
     ///
     /// Examples:
-    ///   flyline log copy
-    ///   flyline log copy --last 5s
+    ///   hikou log copy
+    ///   hikou log copy --last 5s
     #[command(name = "copy", verbatim_doc_comment)]
     Copy {
         /// Only copy log entries from the last duration (e.g. 5s, 2m, 1h)
@@ -855,8 +855,8 @@ enum LogSubcommands {
     /// LEVEL is one of: error, warn, info, debug, trace
     ///
     /// Examples:
-    ///   flyline log set-level debug
-    ///   flyline log set-level trace
+    ///   hikou log set-level debug
+    ///   hikou log set-level trace
     #[command(
         name = "set-level",
         verbatim_doc_comment,
@@ -869,15 +869,15 @@ enum LogSubcommands {
     },
     /// Stream logs to a file path or to the terminal.
     ///
-    /// Use `terminal` to display the last 20 log lines inside the flyline TUI
+    /// Use `terminal` to display the last 20 log lines inside the hikou TUI
     /// on every render.  Otherwise supply a file path; existing log entries
     /// are written to the file and subsequent entries are appended.
     /// Use `stderr` to stream to standard error.
     ///
     /// Examples:
-    ///   flyline log stream /tmp/flyline.log
-    ///   flyline log stream stderr
-    ///   flyline log stream terminal
+    ///   hikou log stream /tmp/hikou.log
+    ///   hikou log stream stderr
+    ///   hikou log stream terminal
     #[command(name = "stream", verbatim_doc_comment, arg_required_else_help = true)]
     Stream {
         /// Destination: a file path, `stderr`, or `terminal`.
@@ -916,10 +916,10 @@ enum PromptWidgetSubcommands {
     /// ANSI colour sequences written as `\e` (e.g. `\e[33m`).
     ///
     /// Examples:
-    ///   flyline create-prompt-widget animation --name "MY_ANIMATION" --fps 10  ⣾ ⣷ ⣯ ⣟ ⡿ ⢿ ⣻ ⣽
-    ///   flyline create-prompt-widget animation --name "john" --ping-pong --fps 5  '\e[33m\u' '\e[31m\u' '\e[35m\u' '\e[36m\u'
+    ///   hikou create-prompt-widget animation --name "MY_ANIMATION" --fps 10  ⣾ ⣷ ⣯ ⣟ ⡿ ⢿ ⣻ ⣽
+    ///   hikou create-prompt-widget animation --name "john" --ping-pong --fps 5  '\e[33m\u' '\e[31m\u' '\e[35m\u' '\e[36m\u'
     ///
-    /// See https://github.com/HalFrgrd/flyline/blob/master/examples/animations.sh for more details and example usage.
+    /// See https://github.com/ducan-ne/hikou/blob/master/examples/animations.sh for more details and example usage.
     #[command(
         name = "animation",
         verbatim_doc_comment,
@@ -944,11 +944,11 @@ enum PromptWidgetSubcommands {
     /// with ENABLED_TEXT when mouse capture is on, and DISABLED_TEXT when off.
     ///
     /// Examples:
-    ///   flyline create-prompt-widget mouse-mode '🖱️' '🔴'
-    ///   # Now use FLYLINE_MOUSE_MODE in your prompt:
-    ///   PS1='\u@\h:\w [FLYLINE_MOUSE_MODE] $ '
+    ///   hikou create-prompt-widget mouse-mode '🖱️' '🔴'
+    ///   # Now use HIKOU_MOUSE_MODE in your prompt:
+    ///   PS1='\u@\h:\w [HIKOU_MOUSE_MODE] $ '
     ///
-    ///   flyline create-prompt-widget mouse-mode --name MOUSE_MODE "on " "off"
+    ///   hikou create-prompt-widget mouse-mode --name MOUSE_MODE "on " "off"
     #[command(
         name = "mouse-mode",
         verbatim_doc_comment,
@@ -956,8 +956,8 @@ enum PromptWidgetSubcommands {
     )]
     MouseMode {
         /// Name to embed in prompt strings as the widget placeholder.
-        /// Defaults to `FLYLINE_MOUSE_MODE`.
-        #[arg(long, default_value = "FLYLINE_MOUSE_MODE")]
+        /// Defaults to `HIKOU_MOUSE_MODE`.
+        #[arg(long, default_value = "HIKOU_MOUSE_MODE")]
         name: String,
         /// Text to display when mouse capture is enabled.
         enabled_text: String,
@@ -971,9 +971,9 @@ enum PromptWidgetSubcommands {
     /// to the clipboard via OSC 52.
     ///
     /// Examples:
-    ///   flyline create-prompt-widget copy-buffer '[copy]'
-    ///   # Now use FLYLINE_COPY_BUFFER in your prompt:
-    ///   RPS1=' FLYLINE_COPY_BUFFER'
+    ///   hikou create-prompt-widget copy-buffer '[copy]'
+    ///   # Now use HIKOU_COPY_BUFFER in your prompt:
+    ///   RPS1=' HIKOU_COPY_BUFFER'
     #[command(
         name = "copy-buffer",
         verbatim_doc_comment,
@@ -981,8 +981,8 @@ enum PromptWidgetSubcommands {
     )]
     CopyBuffer {
         /// Name to embed in prompt strings as the widget placeholder.
-        /// Defaults to `FLYLINE_COPY_BUFFER`.
-        #[arg(long, default_value = "FLYLINE_COPY_BUFFER")]
+        /// Defaults to `HIKOU_COPY_BUFFER`.
+        #[arg(long, default_value = "HIKOU_COPY_BUFFER")]
         name: String,
         /// Text to display in the prompt.
         text: String,
@@ -995,18 +995,18 @@ enum PromptWidgetSubcommands {
     /// Examples:
     ///   # Non-blocking (default): runs in the background; shows the previous output
     ///   # while the command is running (empty on the first render).
-    ///   flyline create-prompt-widget custom --name CUSTOM_WIDGET1 --command 'run_slow_git_metrics.sh'
+    ///   hikou create-prompt-widget custom --name CUSTOM_WIDGET1 --command 'run_slow_git_metrics.sh'
     ///   # PS1 usage:
     ///   PS1='\u@\h:\w [CUSTOM_WIDGET1] $ '
     ///
     ///   # Non-blocking with previous output placeholder while the new output is being computed.
-    ///   flyline create-prompt-widget custom --name CUSTOM_WIDGET1 --command 'run_slow_git_metrics.sh' --placeholder prev
+    ///   hikou create-prompt-widget custom --name CUSTOM_WIDGET1 --command 'run_slow_git_metrics.sh' --placeholder prev
     ///
     ///   # Blocking: waits for the command to finish before showing the prompt.
-    ///   flyline create-prompt-widget custom --name CUSTOM_WIDGET2 --command 'run_something.sh' --block
+    ///   hikou create-prompt-widget custom --name CUSTOM_WIDGET2 --command 'run_something.sh' --block
     ///
     ///   # Blocking with a 500 ms timeout; falls back to placeholder if slower.
-    ///   flyline create-prompt-widget custom --name CUSTOM_WIDGET3 --command 'run_slow.sh --flag' --block 500 --placeholder prev
+    ///   hikou create-prompt-widget custom --name CUSTOM_WIDGET3 --command 'run_slow.sh --flag' --block 500 --placeholder prev
     #[command(name = "custom", verbatim_doc_comment, arg_required_else_help = true)]
     Custom {
         /// Name to embed in prompt strings as the widget placeholder.
@@ -1029,7 +1029,7 @@ enum PromptWidgetSubcommands {
         #[arg(long)]
         placeholder: Option<String>,
     },
-    /// Show how long ago the flyline app last closed in the prompt.
+    /// Show how long ago the hikou app last closed in the prompt.
     ///
     /// Instances of NAME in prompt strings (PS1, RPS1, PS1_FILL, PROMPT_RULER, and their _FINAL counterparts) are replaced
     /// with the elapsed duration on every render.  The format is compact and
@@ -1039,16 +1039,16 @@ enum PromptWidgetSubcommands {
     /// it is embedded in, just like other widgets.
     ///
     /// Examples:
-    ///   flyline create-prompt-widget last-command-duration
-    ///   # Now use FLYLINE_LAST_COMMAND_DURATION in your prompt:
-    ///   RPS1=' FLYLINE_LAST_COMMAND_DURATION'
+    ///   hikou create-prompt-widget last-command-duration
+    ///   # Now use HIKOU_LAST_COMMAND_DURATION in your prompt:
+    ///   RPS1=' HIKOU_LAST_COMMAND_DURATION'
     ///
-    ///   flyline create-prompt-widget last-command-duration --name MY_DURATION
+    ///   hikou create-prompt-widget last-command-duration --name MY_DURATION
     #[command(name = "last-command-duration", verbatim_doc_comment)]
     LastCommandDuration {
         /// Name to embed in prompt strings as the widget placeholder.
-        /// Defaults to `FLYLINE_LAST_COMMAND_DURATION`.
-        #[arg(long, default_value = "FLYLINE_LAST_COMMAND_DURATION")]
+        /// Defaults to `HIKOU_LAST_COMMAND_DURATION`.
+        #[arg(long, default_value = "HIKOU_LAST_COMMAND_DURATION")]
         name: String,
     },
     /// Show different text depending on whether the leader key is active.
@@ -1057,7 +1057,7 @@ enum PromptWidgetSubcommands {
     /// the leader key is active, and INACTIVE_TEXT when not active.
     ///
     /// Examples:
-    ///   flyline create-prompt-widget leader-mode ' X ' ''
+    ///   hikou create-prompt-widget leader-mode ' X ' ''
     #[command(
         name = "leader-mode",
         verbatim_doc_comment,
@@ -1065,8 +1065,8 @@ enum PromptWidgetSubcommands {
     )]
     LeaderMode {
         /// Name to embed in prompt strings as the widget placeholder.
-        /// Defaults to `FLYLINE_LEADER_MODE`.
-        #[arg(long, default_value = "FLYLINE_LEADER_MODE")]
+        /// Defaults to `HIKOU_LEADER_MODE`.
+        #[arg(long, default_value = "HIKOU_LEADER_MODE")]
         name: String,
         /// Text to display when the leader key is active.
         active_text: String,
@@ -1094,14 +1094,14 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
             current = (*current).next;
         }
     }
-    log::debug!("flyline called with args: {:?}", args);
+    log::debug!("hikou called with args: {:?}", args);
 
     // args contains words from WordList; first word is not the command name unlike argv
-    let args_with_prog = std::iter::once("flyline").chain(args.iter().copied());
+    let args_with_prog = std::iter::once("hikou").chain(args.iter().copied());
 
-    match FlylineArgs::try_parse_from(args_with_prog) {
+    match HikouArgs::try_parse_from(args_with_prog) {
         Ok(parsed) if !args.is_empty() => {
-            log::debug!("Parsed flyline arguments: {:?}", parsed);
+            log::debug!("Parsed hikou arguments: {:?}", parsed);
 
             if parsed.version {
                 show_version(false);
@@ -1180,7 +1180,7 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                     let command_args: Vec<String> = shlex::split(&command)
                         .unwrap_or_else(|| command.split_whitespace().map(String::from).collect());
                     if command_args.is_empty() {
-                        return_usage_error!("flyline set-agent-mode: --command must not be empty");
+                        return_usage_error!("hikou set-agent-mode: --command must not be empty");
                     }
                     log::info!(
                         "AI command set: {:?} (trigger_prefix={:?})",
@@ -1204,7 +1204,7 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                     } => {
                         if fps <= 0.0 {
                             return_usage_error!(
-                                "flyline create-prompt-widget animation: --fps must be greater than 0 (got {}); animation '{}' not registered",
+                                "hikou create-prompt-widget animation: --fps must be greater than 0 (got {}); animation '{}' not registered",
                                 fps,
                                 name
                             );
@@ -1269,14 +1269,14 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                             });
                         if command_args.is_empty() {
                             return_usage_error!(
-                                "flyline create-prompt-widget custom: --command must not be empty"
+                                "hikou create-prompt-widget custom: --command must not be empty"
                             );
                         }
                         if let Some(ms) = block
                             && ms < 0
                         {
                             return_usage_error!(
-                                "flyline create-prompt-widget custom: --block timeout must be non-negative (got {})",
+                                "hikou create-prompt-widget custom: --block timeout must be non-negative (got {})",
                                 ms
                             );
                         }
@@ -1287,7 +1287,7 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                                 Ok(n) => Some(settings::Placeholder::Spaces(n)),
                                 Err(_) => {
                                     return_usage_error!(
-                                        "flyline create-prompt-widget custom: --placeholder must be a number or 'prev', got {:?}",
+                                        "hikou create-prompt-widget custom: --placeholder must be a number or 'prev', got {:?}",
                                         s
                                     );
                                 }
@@ -1352,7 +1352,7 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                     for spec in &styles {
                         let Some((name, style_str)) = spec.split_once('=') else {
                             return_usage_error!(
-                                "flyline set-style: argument must be NAME=STYLE, got {:?}",
+                                "hikou set-style: argument must be NAME=STYLE, got {:?}",
                                 spec
                             );
                         };
@@ -1360,7 +1360,7 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                             Ok(k) => k,
                             Err(_) => {
                                 return_usage_error!(
-                                    "flyline set-style: unknown style name {:?}. Run 'flyline set-style --help' for valid names.",
+                                    "hikou set-style: unknown style name {:?}. Run 'hikou set-style --help' for valid names.",
                                     name
                                 );
                             }
@@ -1372,7 +1372,7 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                             }
                             Err(e) => {
                                 return_usage_error!(
-                                    "flyline set-style: invalid style for {:?}: {}",
+                                    "hikou set-style: invalid style for {:?}: {}",
                                     name,
                                     e
                                 );
@@ -1415,7 +1415,7 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                                     settings.keybindings.push(binding);
                                 }
                                 Err(e) => {
-                                    return_usage_error!("flyline key bind: {}", e);
+                                    return_usage_error!("hikou key bind: {}", e);
                                 }
                             }
                         }
@@ -1434,7 +1434,7 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                                 }
                                 Err(e) => {
                                     return_usage_error!(
-                                        "flyline key remap: failed to parse remap '{}' -> '{}': {}",
+                                        "hikou key remap: failed to parse remap '{}' -> '{}': {}",
                                         from,
                                         to,
                                         e
@@ -1519,7 +1519,7 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                             if dest == "terminal" {
                                 log::info!("Log streaming to terminal");
                             } else {
-                                println!("Flyline logs streaming to {}", dest);
+                                println!("Hikou logs streaming to {}", dest);
                             }
                         }
                         Err(e) => eprintln!("Failed to stream logs: {}", e),
@@ -1677,7 +1677,7 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                     if let Some(num) = num_suggestion_rows {
                         if num == 0 {
                             return_usage_error!(
-                                "flyline suggestions: --num-suggestion-rows must be greater than 0"
+                                "hikou suggestions: --num-suggestion-rows must be greater than 0"
                             );
                         }
                         log::info!("Suggestion row limit set to {}", num);
@@ -1694,7 +1694,7 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                             .any(|item| matches!(item, chrono::format::Item::Error));
                         if has_error {
                             return_usage_error!(
-                                "flyline time: invalid Chrono format string: {:?}",
+                                "hikou time: invalid Chrono format string: {:?}",
                                 fmt
                             );
                         }
@@ -1716,8 +1716,8 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                     effect_speed,
                     effect_easing,
                 }) => {
-                    // If the user configures flyline-only options without explicitly setting the backend,
-                    // and we defaulted to terminal, automatically switch to flyline.
+                    // If the user configures hikou-only options without explicitly setting the backend,
+                    // and we defaulted to terminal, automatically switch to hikou.
                     if backend.is_none()
                         && settings.cursor_config.is_backend_unset()
                         && (style.is_some()
@@ -1725,12 +1725,10 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                             || effect_speed.is_some()
                             || effect_easing.is_some())
                     {
-                        log::info!(
-                            "Auto-switching cursor backend to Flyline for configured options"
-                        );
+                        log::info!("Auto-switching cursor backend to Hikou for configured options");
                         settings
                             .cursor_config
-                            .set_backend(Some(cursor::CursorBackend::Flyline));
+                            .set_backend(Some(cursor::CursorBackend::Hikou));
                     }
 
                     // set backend first since it affects the validity of other options
@@ -1744,12 +1742,12 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                                 || effect_easing.is_some())
                         {
                             return_usage_error!(
-                                "flyline set-cursor: --style, --effect, --effect-speed, and --effect-easing require --backend flyline"
+                                "hikou set-cursor: --style, --effect, --effect-speed, and --effect-easing require --backend hikou"
                             );
                         }
                     }
 
-                    // Helper closure: every flyline-only option emits the same error.
+                    // Helper closure: every hikou-only option emits the same error.
                     // Returning a `bool` lets callers chain it with the option-presence check.
                     let backend_is_terminal =
                         settings.cursor_config.backend() == cursor::CursorBackend::Terminal;
@@ -1766,7 +1764,7 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                                 }
                                 _ => {
                                     return_usage_error!(
-                                        "flyline set-cursor: --interpolate must be a positive number or 'none' (got {:?})",
+                                        "hikou set-cursor: --interpolate must be a positive number or 'none' (got {:?})",
                                         interp_str
                                     );
                                 }
@@ -1782,7 +1780,7 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                     if let Some(style_str) = style {
                         if backend_is_terminal {
                             return_usage_error!(
-                                "flyline set-cursor: --style requires --backend flyline"
+                                "hikou set-cursor: --style requires --backend hikou"
                             );
                         }
                         match palette::parse_cursor_style_str(&style_str) {
@@ -1792,7 +1790,7 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                             }
                             Err(e) => {
                                 return_usage_error!(
-                                    "flyline set-cursor: invalid --style {:?}: {}",
+                                    "hikou set-cursor: invalid --style {:?}: {}",
                                     style_str,
                                     e
                                 );
@@ -1803,7 +1801,7 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                     if let Some(eff) = effect {
                         if backend_is_terminal {
                             return_usage_error!(
-                                "flyline set-cursor: --effect requires --backend flyline"
+                                "hikou set-cursor: --effect requires --backend hikou"
                             );
                         }
                         if eff == cursor::CursorEffect::Fade
@@ -1811,7 +1809,7 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                             && !matches!(style.bg, Some(ratatui::style::Color::Rgb(..)))
                         {
                             return_usage_error!(
-                                "flyline set-cursor: --effect fade requires a custom style with an RGB background color (e.g. '#ff0000')"
+                                "hikou set-cursor: --effect fade requires a custom style with an RGB background color (e.g. '#ff0000')"
                             );
                         }
                         log::info!("Cursor effect set to {:?}", eff);
@@ -1821,7 +1819,7 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                     if let Some(speed) = effect_speed {
                         if backend_is_terminal {
                             return_usage_error!(
-                                "flyline set-cursor: --effect-speed requires --backend flyline"
+                                "hikou set-cursor: --effect-speed requires --backend hikou"
                             );
                         }
                         if speed > 0.0 {
@@ -1829,7 +1827,7 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                             settings.cursor_config.effect_speed = speed;
                         } else {
                             return_usage_error!(
-                                "flyline set-cursor: --effect-speed must be positive (got {})",
+                                "hikou set-cursor: --effect-speed must be positive (got {})",
                                 speed
                             );
                         }
@@ -1838,7 +1836,7 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                     if let Some(easing) = effect_easing {
                         if backend_is_terminal {
                             return_usage_error!(
-                                "flyline set-cursor: --effect-easing requires --backend flyline"
+                                "hikou set-cursor: --effect-easing requires --backend hikou"
                             );
                         }
                         log::info!("Cursor effect easing set to {:?}", easing);
@@ -1863,11 +1861,11 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                     println!("{}", content);
                 }
                 Some(Commands::Upgrade) => {
-                    println!("Flyline is a purely offline piece of software. Please run:");
+                    println!("Hikou is a purely offline piece of software. Please run:");
                     println!(
-                        "source <(curl -sSfL https://github.com/HalFrgrd/flyline/releases/latest/download/install.sh)"
+                        "source <(curl -sSfL https://raw.githubusercontent.com/ducan-ne/hikou/main/install.sh)"
                     );
-                    settings.initial_buffer = Some("source <(curl -sSfL https://github.com/HalFrgrd/flyline/releases/latest/download/install.sh)".to_string());
+                    settings.initial_buffer = Some("source <(curl -sSfL https://raw.githubusercontent.com/ducan-ne/hikou/main/install.sh)".to_string());
                 }
                 Some(Commands::Settings { all }) => {
                     show_settings(&*settings, all);
@@ -1877,8 +1875,8 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
             shell::BuiltinExitCode::ExecutionSuccess as c_int
         }
         Ok(_) => {
-            log::debug!("No arguments provided to flyline");
-            FlylineArgs::command().print_help().ok();
+            log::debug!("No arguments provided to hikou");
+            HikouArgs::command().print_help().ok();
             shell::BuiltinExitCode::Usage as c_int
         }
         Err(err) => {
@@ -2120,7 +2118,7 @@ fn show_version(copy: bool) {
     let cpu_info = get_cpu_info();
 
     let version_text = format!(
-        "flyline {}\n\
+        "hikou {}\n\
          git hash: {}\n\
          build mode: {}\n\
          build datetime: {}\n\
@@ -2201,8 +2199,8 @@ fn show_settings(settings: &settings::Settings, all: bool) {
     let entries: Vec<_> = diff.into_iter().filter(|e| all || !e.is_default).collect();
 
     if entries.is_empty() {
-        println!("All flyline settings are at their default values.");
-        println!("Use 'flyline settings --all' to view all settings.");
+        println!("All hikou settings are at their default values.");
+        println!("Use 'hikou settings --all' to view all settings.");
         return;
     }
 
@@ -2244,10 +2242,10 @@ mod tests {
 
     #[test]
     fn test_perf_subcommand_completions() {
-        let raw_cmd = "flyline perf ";
+        let raw_cmd = "hikou perf ";
         let wuc = "";
         let cursor_byte = raw_cmd.len();
-        let comps = complete_flyline_args(raw_cmd, wuc, cursor_byte).unwrap();
+        let comps = complete_hikou_args(raw_cmd, wuc, cursor_byte).unwrap();
         let values: Vec<String> = comps
             .into_iter()
             .map(|c| c.get_value().to_string_lossy().into_owned())
@@ -2258,11 +2256,11 @@ mod tests {
     }
 
     #[test]
-    fn test_flyline_key_bind_completion() {
-        let raw_cmd = "flyline key bind BackTab agentModeError=";
+    fn test_hikou_key_bind_completion() {
+        let raw_cmd = "hikou key bind BackTab agentModeError=";
         let wuc = "";
         let cursor_byte = raw_cmd.len();
-        let comps = complete_flyline_args(raw_cmd, wuc, cursor_byte).unwrap();
+        let comps = complete_hikou_args(raw_cmd, wuc, cursor_byte).unwrap();
         let values: Vec<String> = comps
             .into_iter()
             .map(|c| c.get_value().to_string_lossy().into_owned())
@@ -2271,11 +2269,11 @@ mod tests {
     }
 
     #[test]
-    fn test_flyline_key_list_completion() {
-        let raw_cmd = "flyline key list Ctrl+";
+    fn test_hikou_key_list_completion() {
+        let raw_cmd = "hikou key list Ctrl+";
         let wuc = "Ctrl+";
         let cursor_byte = raw_cmd.len();
-        let comps = complete_flyline_args(raw_cmd, wuc, cursor_byte).unwrap();
+        let comps = complete_hikou_args(raw_cmd, wuc, cursor_byte).unwrap();
         let values: Vec<String> = comps
             .into_iter()
             .map(|c| c.get_value().to_string_lossy().into_owned())
@@ -2285,11 +2283,11 @@ mod tests {
     }
 
     #[test]
-    fn test_flyline_option_completion() {
-        let raw_cmd = "flyline --show-animations=t";
+    fn test_hikou_option_completion() {
+        let raw_cmd = "hikou --show-animations=t";
         let wuc = "t";
         let cursor_byte = raw_cmd.len();
-        let comps = complete_flyline_args(raw_cmd, wuc, cursor_byte).unwrap();
+        let comps = complete_hikou_args(raw_cmd, wuc, cursor_byte).unwrap();
         let values: Vec<String> = comps
             .into_iter()
             .map(|c| c.get_value().to_string_lossy().into_owned())
@@ -2312,19 +2310,19 @@ mod tests {
     }
 
     #[test]
-    fn test_flyline_suggestions_flycomp_cli_parse() {
-        let raw_cmd = "flyline suggestions ";
+    fn test_hikou_suggestions_flycomp_cli_parse() {
+        let raw_cmd = "hikou suggestions ";
         let wuc = "";
         let cursor_byte = raw_cmd.len();
-        let comps = complete_flyline_args(raw_cmd, wuc, cursor_byte).unwrap();
+        let comps = complete_hikou_args(raw_cmd, wuc, cursor_byte).unwrap();
         let values: Vec<String> = comps
             .into_iter()
             .map(|c| c.get_value().to_string_lossy().into_owned())
             .collect();
         assert!(values.contains(&"flycomp".to_string()));
 
-        let args = FlylineArgs::try_parse_from([
-            "flyline",
+        let args = HikouArgs::try_parse_from([
+            "hikou",
             "suggestions",
             "flycomp",
             "--enabled",
@@ -2371,29 +2369,38 @@ mod tests {
     }
 
     #[test]
-    fn test_flyline_enable_easter_eggs_parse() {
-        let args =
-            FlylineArgs::try_parse_from(["flyline", "--enable-easter-eggs", "false"]).unwrap();
+    fn test_hikou_enable_easter_eggs_parse() {
+        let args = HikouArgs::try_parse_from(["hikou", "--enable-easter-eggs", "false"]).unwrap();
         assert_eq!(args.enable_easter_eggs, Some(false));
 
         let args_true =
-            FlylineArgs::try_parse_from(["flyline", "--enable-easter-eggs", "true"]).unwrap();
+            HikouArgs::try_parse_from(["hikou", "--enable-easter-eggs", "true"]).unwrap();
         assert_eq!(args_true.enable_easter_eggs, Some(true));
 
-        let args_default =
-            FlylineArgs::try_parse_from(["flyline", "--enable-easter-eggs"]).unwrap();
+        let args_default = HikouArgs::try_parse_from(["hikou", "--enable-easter-eggs"]).unwrap();
         assert_eq!(args_default.enable_easter_eggs, Some(true));
     }
 
     #[test]
-    fn test_flyline_settings_command_parse() {
-        let args = FlylineArgs::try_parse_from(["flyline", "settings"]).unwrap();
+    fn test_ai_suggest_alias_parses() {
+        for flag in ["--ai-suggest", "--cursor-suggest"] {
+            let args = HikouArgs::try_parse_from(["hikou", "suggestions", flag, "false"]).unwrap();
+            let Some(Commands::Suggestions { cursor_suggest, .. }) = args.command else {
+                panic!("expected suggestions command");
+            };
+            assert_eq!(cursor_suggest, Some(false));
+        }
+    }
+
+    #[test]
+    fn test_hikou_settings_command_parse() {
+        let args = HikouArgs::try_parse_from(["hikou", "settings"]).unwrap();
         assert!(matches!(
             args.command,
             Some(Commands::Settings { all: false })
         ));
 
-        let args_all = FlylineArgs::try_parse_from(["flyline", "settings", "--all"]).unwrap();
+        let args_all = HikouArgs::try_parse_from(["hikou", "settings", "--all"]).unwrap();
         assert!(matches!(
             args_all.command,
             Some(Commands::Settings { all: true })
@@ -2401,37 +2408,31 @@ mod tests {
     }
 
     #[test]
-    fn test_flyline_set_idle_frame_rate_parse() {
-        let args =
-            FlylineArgs::try_parse_from(["flyline", "--set-idle-frame-rate", "0.5"]).unwrap();
+    fn test_hikou_set_idle_frame_rate_parse() {
+        let args = HikouArgs::try_parse_from(["hikou", "--set-idle-frame-rate", "0.5"]).unwrap();
         assert_eq!(args.idle_frame_rate, Some(0.5));
 
-        assert!(FlylineArgs::try_parse_from(["flyline", "--set-idle-frame-rate", "0.0"]).is_err());
-        assert!(FlylineArgs::try_parse_from(["flyline", "--set-idle-frame-rate", "-1.0"]).is_err());
-        assert!(
-            FlylineArgs::try_parse_from(["flyline", "--set-idle-frame-rate", "121.0"]).is_err()
-        );
+        assert!(HikouArgs::try_parse_from(["hikou", "--set-idle-frame-rate", "0.0"]).is_err());
+        assert!(HikouArgs::try_parse_from(["hikou", "--set-idle-frame-rate", "-1.0"]).is_err());
+        assert!(HikouArgs::try_parse_from(["hikou", "--set-idle-frame-rate", "121.0"]).is_err());
     }
 
     #[test]
-    fn test_flyline_set_delayed_startup_ms_parse() {
-        let args =
-            FlylineArgs::try_parse_from(["flyline", "--set-delayed-startup-ms", "300"]).unwrap();
+    fn test_hikou_set_delayed_startup_ms_parse() {
+        let args = HikouArgs::try_parse_from(["hikou", "--set-delayed-startup-ms", "300"]).unwrap();
         assert_eq!(args.set_delayed_startup_ms, Some(300));
     }
 
     #[test]
-    fn test_flyline_set_newline_marker_parse() {
-        let args = FlylineArgs::try_parse_from(["flyline", "--set-newline-marker", "%"]).unwrap();
+    fn test_hikou_set_newline_marker_parse() {
+        let args = HikouArgs::try_parse_from(["hikou", "--set-newline-marker", "%"]).unwrap();
         assert_eq!(args.set_newline_marker.as_deref(), Some("%"));
 
         let args_ansi =
-            FlylineArgs::try_parse_from(["flyline", "--set-newline-marker", "\x1b[1;33m%"])
-                .unwrap();
+            HikouArgs::try_parse_from(["hikou", "--set-newline-marker", "\x1b[1;33m%"]).unwrap();
         assert_eq!(args_ansi.set_newline_marker.as_deref(), Some("\x1b[1;33m%"));
 
-        let args_empty =
-            FlylineArgs::try_parse_from(["flyline", "--set-newline-marker", ""]).unwrap();
+        let args_empty = HikouArgs::try_parse_from(["hikou", "--set-newline-marker", ""]).unwrap();
         assert_eq!(args_empty.set_newline_marker.as_deref(), Some(""));
     }
 }

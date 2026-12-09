@@ -8,7 +8,7 @@ Source demo_setup.tape
 
 Hide
 Sleep 500ms
-Type@40ms "flyline set-cursor --backend flyline --style '#33ccff' --effect fade --effect-easing in-out-sine --interpolate-easing out-elastic --interpolate 1.5 && clear"
+Type@40ms "hikou set-cursor --backend hikou --style '#33ccff' --effect fade --effect-easing in-out-sine --interpolate-easing out-elastic --interpolate 1.5 && clear"
 Enter
 Sleep 500ms
 Show

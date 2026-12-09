@@ -1,6 +1,6 @@
 # Threads, forking, and locking
 
-I used to use a few threads in flyline. But that caused problems.
+I used to use a few threads in hikou. But that caused problems.
 - Starting and stopping threads calls glibc which calls bash's non-thread-safe allocator. So we can't start and stop threads freely.
 - libc stuff like opendir will allocate a struct using bash's non-thread-safe allocator. So it is hard to interact with the file system in a thread-safe way.
 

@@ -1,19 +1,19 @@
-# These would go in your .bashrc after enabling flyline. See flyline --help for more details.
-flyline --load-zsh-history
-flyline set-cursor --backend terminal
-flyline mouse --mode disabled
-flyline editor --show-inline-history false
-flyline editor --select-with-mouse false
+# These would go in your .bashrc after enabling hikou. See hikou --help for more details.
+hikou --load-zsh-history
+hikou set-cursor --backend terminal
+hikou mouse --mode disabled
+hikou editor --show-inline-history false
+hikou editor --select-with-mouse false
 
 # These are example settings that I use:
 
-flyline --set-frame-rate 24
-flyline set-agent-mode \
+hikou --set-frame-rate 24
+hikou set-agent-mode \
     --system-prompt "Be concise. Answer with a JSON array of at most 3 items with objects containing: command and description. Command will be a Bash command. " \
     --trigger-prefix ": " \
     --command 'agy --model "Gemini 3.5 Flash (Low)" --prompt'
 
-flyline key bind Ctrl+A always=selectAll  
+hikou key bind Ctrl+A always=selectAll
 
 
 # ANSI escape introducer and text style constants for terminal output.
@@ -49,10 +49,10 @@ ANSI_WARN="$ANSI_YELLOW"
 ANSI_ERROR="$ANSI_RED"
 ANSI_SUCCESS="$ANSI_GREEN"
 
-flyline create-prompt-widget mouse-mode --name MOUSE_MODE "${ANSI_GREEN}M" "${ANSI_BRIGHT_RED}X"
-flyline create-prompt-widget last-command-duration --name FLYLINE_LAST_COMMAND_DUR
-flyline create-prompt-widget copy-buffer --name FLYLINE_COPY_BUFFER '> '
-flyline create-prompt-widget custom --name FLYLINE_ASYNC_GIT_WIDGET --command "$__DOTFILES_ROOT/helpers/prompt_git_widget.sh" --placeholder prev
+hikou create-prompt-widget mouse-mode --name MOUSE_MODE "${ANSI_GREEN}M" "${ANSI_BRIGHT_RED}X"
+hikou create-prompt-widget last-command-duration --name HIKOU_LAST_COMMAND_DUR
+hikou create-prompt-widget copy-buffer --name HIKOU_COPY_BUFFER '> '
+hikou create-prompt-widget custom --name HIKOU_ASYNC_GIT_WIDGET --command "$__DOTFILES_ROOT/helpers/prompt_git_widget.sh" --placeholder prev
 
 # From https://github.com/rcaloras/bash-preexec
 source "bash-preexec.sh"
@@ -99,7 +99,7 @@ set_ps1() {
         cwd_widget="…${cwd_widget: -$((max_cwd_len - 1))}"
     fi
 
-    PS1="(${pipe_color}${pipe_text}${c_reset} ${c_yellow}FLYLINE_LAST_COMMAND_DUR${c_reset}) ${c_dark_green}\\h${c_reset} ${c_cyan}${cwd_widget} ${c_reset}FLYLINE_ASYNC_GIT_WIDGET\n${pipe_color}FLYLINE_COPY_BUFFER${c_reset}"
+    PS1="(${pipe_color}${pipe_text}${c_reset} ${c_yellow}HIKOU_LAST_COMMAND_DUR${c_reset}) ${c_dark_green}\\h${c_reset} ${c_cyan}${cwd_widget} ${c_reset}HIKOU_ASYNC_GIT_WIDGET\n${pipe_color}HIKOU_COPY_BUFFER${c_reset}"
 }
 
 precmd_functions+=(set_ps1)

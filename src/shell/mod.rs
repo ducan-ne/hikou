@@ -4,8 +4,8 @@
 //! decoupling the editor UI, completion engine, and prompt managers from direct
 //! GNU Bash C FFI symbols.
 //!
-//! By default, flyline operates with [`BashBackend`], which communicates directly
-//! with GNU Bash's runtime when loaded as a dynamic builtin (`libflyline.so`).
+//! By default, hikou operates with [`BashBackend`], which communicates directly
+//! with GNU Bash's runtime when loaded as a dynamic builtin (`libhikou.so`).
 //!
 //! Downstream fork maintainers wishing to support additional shells (such as Zsh
 //! via an out-of-process standalone editor or ZLE widget) can implement [`ShellBackend`]
@@ -122,10 +122,10 @@ pub enum BuiltinExitCode {
 pub mod test_backend;
 pub use test_backend::TestBackend;
 
-/// The host shell that flyline is embedded in or driven by.
+/// The host shell that hikou is embedded in or driven by.
 ///
 /// Implementors must be `Sync`: a single backend is shared by `&'static`
-/// reference across flyline's threads.
+/// reference across hikou's threads.
 pub trait ShellBackend: Sync {
     /// Human-readable identifier for the host shell (e.g. `"bash"`, `"test"`, `"zsh"`).
     fn name(&self) -> &'static str;
@@ -327,7 +327,7 @@ mod tests {
             std::env::current_dir().unwrap().to_string_lossy()
         );
         assert_eq!(backend().env_var("USER"), Some("john".to_string()));
-        assert_eq!(backend().env_var("FLYLINE_DEFINITELY_UNSET_VAR"), None);
+        assert_eq!(backend().env_var("HIKOU_DEFINITELY_UNSET_VAR"), None);
     }
 
     #[test]

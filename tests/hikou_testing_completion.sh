@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 
-# This script registers a programmable completion function for `flyline_testing`
-# so that running tab completion on `flyline_testing --big ` returns 10,000 entries.
+# This script registers a programmable completion function for `hikou_testing`
+# so that running tab completion on `hikou_testing --big ` returns 10,000 entries.
 
-_flyline_testing_completions() {
+_hikou_testing_completions() {
     local cur prev
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
@@ -22,4 +22,4 @@ _flyline_testing_completions() {
     COMPREPLY=( $(compgen -W "--big" -- "$cur") )
 }
 
-complete -F _flyline_testing_completions flyline_testing
+complete -F _hikou_testing_completions hikou_testing

@@ -1,5 +1,5 @@
 name: Bug Report
-description: File a bug report for flyline
+description: File a bug report for hikou
 title: "[BUG]: "
 labels: ["bug"]
 body:
@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         > [!IMPORTANT]
-        > Please make sure you are on the latest version of flyline!
+        > Please make sure you are on the latest version of hikou!
   - type: textarea
     id: description
     attributes:
@@ -23,9 +23,9 @@ body:
       description: |
         Copy version and env info by running this command in your terminal and pasting it below:
         ```bash
-        flyline version --copy
+        hikou version --copy
         ```
-      placeholder: Paste the output of 'flyline version --copy' here...
+      placeholder: Paste the output of 'hikou version --copy' here...
       render: text
     validations:
       required: true
@@ -37,12 +37,12 @@ body:
         Copy the logs if you think there's a chance they will help:
         ```bash
         # Run:
-        flyline log set-level debug
+        hikou log set-level debug
 
         # Then recreate the issue
 
         # Then copy logs and paste them here:
-        flyline log copy --last 10s
+        hikou log copy --last 10s
         ```
       value: |
         <details>

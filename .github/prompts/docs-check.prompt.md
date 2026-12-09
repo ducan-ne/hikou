@@ -1,9 +1,9 @@
-You are reviewing the documentation of a Rust project called Flyline.
+You are reviewing the documentation of a Rust project called Hikou.
 
 Check the following documentation sources for consistency with the actual source code:
 - README.md (and any other README files)
 - Doc comments in src/lib.rs that clap uses to generate CLI help messages
-  (look for #[arg(...)], #[command(...)], and /// comments on FlylineArgs fields and Commands variants)
+  (look for #[arg(...)], #[command(...)], and /// comments on HikouArgs fields and Commands variants)
 - Shell scripts in examples/
 - Tutorial in tutorial.rs
 

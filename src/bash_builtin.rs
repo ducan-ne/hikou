@@ -8,7 +8,7 @@ use crate::shell::bash::{funcs as bash_funcs, symbols as bash_symbols};
 use crate::{LongLived, SigchldGuard, app, cli, logging, settings};
 
 // Global state for our custom input stream
-static FLYLINE_INSTANCE_PTR: Mutex<Option<Box<Flyline>>> = Mutex::new(None);
+static HIKOU_INSTANCE_PTR: Mutex<Option<Box<Hikou>>> = Mutex::new(None);
 
 fn catch_unwind_safe<T>(f: impl FnOnce() -> T) -> Result<T, ()> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|_| ())
@@ -27,8 +27,8 @@ fn report_error_no_panic(message: &str) {
 }
 
 // C-compatible getter function that bash will call
-extern "C" fn flyline_get_char() -> c_int {
-    if let Some(boxed) = FLYLINE_INSTANCE_PTR
+extern "C" fn hikou_get_char() -> c_int {
+    if let Some(boxed) = HIKOU_INSTANCE_PTR
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_mut()
@@ -38,7 +38,7 @@ extern "C" fn flyline_get_char() -> c_int {
             Err(_) => {
                 // writing to stderr can panic if master pty side has been closed.
                 report_stderr_no_panic(
-                    "flyline: app panicked; recovering with EOF. Please create an issue with the steps to reproduce at https://github.com/HalFrgrd/flyline/issues.",
+                    "hikou: app panicked; recovering with EOF. Please create an issue with the steps to reproduce at https://github.com/ducan-ne/hikou/issues.",
                 );
                 report_error_no_panic("app panicked; recovering with EOF");
 
@@ -47,14 +47,14 @@ extern "C" fn flyline_get_char() -> c_int {
             }
         }
     } else {
-        report_stderr_no_panic("flyline_get_char: FLYLINE_INSTANCE_PTR is None");
+        report_stderr_no_panic("hikou_get_char: HIKOU_INSTANCE_PTR is None");
         bash_symbols::EOF
     }
 }
 
 // C-compatible ungetter function that bash will call
-extern "C" fn flyline_unget_char(c: c_int) -> c_int {
-    if let Some(boxed) = FLYLINE_INSTANCE_PTR
+extern "C" fn hikou_unget_char(c: c_int) -> c_int {
+    if let Some(boxed) = HIKOU_INSTANCE_PTR
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_mut()
@@ -62,36 +62,36 @@ extern "C" fn flyline_unget_char(c: c_int) -> c_int {
         return match catch_unwind_safe(|| boxed.unget(c)) {
             Ok(unget_char) => unget_char,
             Err(_) => {
-                report_stderr_no_panic("flyline: unget handler panicked; ignoring.");
-                report_error_no_panic("flyline_unget_char panicked; returning original character");
+                report_stderr_no_panic("hikou: unget handler panicked; ignoring.");
+                report_error_no_panic("hikou_unget_char panicked; returning original character");
                 c
             }
         };
     }
-    report_stderr_no_panic("flyline_unget_char: FLYLINE_INSTANCE_PTR is None");
+    report_stderr_no_panic("hikou_unget_char: HIKOU_INSTANCE_PTR is None");
     c
 }
 
-extern "C" fn flyline_call_command(words: *const bash_symbols::WordList) -> c_int {
+extern "C" fn hikou_call_command(words: *const bash_symbols::WordList) -> c_int {
     let result = catch_unwind_safe(|| cli::call(words));
     match result {
         Ok(code) => code,
         Err(_) => {
-            report_stderr_no_panic("flyline: command handler panicked; ignoring.");
-            report_error_no_panic("flyline_call_command panicked; returning failure");
+            report_stderr_no_panic("hikou: command handler panicked; ignoring.");
+            report_error_no_panic("hikou_call_command panicked; returning failure");
             bash_symbols::BuiltinExitCode::Usage as c_int
         }
     }
 }
 
 #[derive(Debug)]
-pub(crate) struct Flyline {
+pub(crate) struct Hikou {
     content: Vec<u8>,
     position: usize,
     pub(crate) long_lived: LongLived,
 }
 
-impl Flyline {
+impl Hikou {
     fn new() -> Self {
         Self {
             content: vec![],
@@ -107,7 +107,7 @@ impl Flyline {
 
             let settings = crate::settings();
 
-            if settings.history_backend == crate::settings::HistoryBackend::Flyline {
+            if settings.history_backend == crate::settings::HistoryBackend::Hikou {
                 self.long_lived
                     .history_manager
                     .set_jsonl_history_path(settings.history_jsonl_path.clone());
@@ -153,7 +153,7 @@ impl Flyline {
 
             self.content = match result {
                 app::ExitState::WithCommand(cmd) => {
-                    if settings.history_backend == crate::settings::HistoryBackend::Flyline {
+                    if settings.history_backend == crate::settings::HistoryBackend::Hikou {
                         let should_add_to_history = bash_funcs::check_add_history(&cmd);
                         if should_add_to_history {
                             let cmd_id = self
@@ -210,62 +210,62 @@ impl Flyline {
 struct SyncPtrs([*const c_char; 4]);
 unsafe impl Sync for SyncPtrs {}
 
-static FLYLINE_LONG_DOC: SyncPtrs = SyncPtrs([
+static HIKOU_LONG_DOC: SyncPtrs = SyncPtrs([
     c"Advanced command line editing for Bash.\n".as_ptr(),
-    c"Refer to `flyline --help` for more help.\n".as_ptr(),
+    c"Refer to `hikou --help` for more help.\n".as_ptr(),
     std::ptr::null(),
     std::ptr::null(),
 ]);
 
 /* Exported builtin struct */
 #[unsafe(no_mangle)]
-pub static mut flyline_struct: bash_symbols::BashBuiltin = bash_symbols::BashBuiltin {
-    name: c"flyline".as_ptr(),
-    function: Some(flyline_call_command),
+pub static mut hikou_struct: bash_symbols::BashBuiltin = bash_symbols::BashBuiltin {
+    name: c"hikou".as_ptr(),
+    function: Some(hikou_call_command),
     flags: bash_symbols::BUILTIN_ENABLED,
-    long_doc: FLYLINE_LONG_DOC.0.as_ptr(),
-    short_doc: c"flyline [option] ... [subcommand]".as_ptr(),
+    long_doc: HIKOU_LONG_DOC.0.as_ptr(),
+    short_doc: c"hikou [option] ... [subcommand]".as_ptr(),
     handle: std::ptr::null(),
 };
 
-// On pre-bash-4.4 builds, register a shared-library constructor so that flyline
+// On pre-bash-4.4 builds, register a shared-library constructor so that hikou
 // is initialised as soon as the library is loaded via `enable -f`.
-// On newer versions of bash `flyline_builtin_load` is called automatically by bash during enable.
+// On newer versions of bash `hikou_builtin_load` is called automatically by bash during enable.
 #[cfg(feature = "pre_bash_4_4")]
 #[ctor(unsafe)]
-fn flyline_builtin_load_ctor() {
-    let _ = flyline_load_common();
+fn hikou_builtin_load_ctor() {
+    let _ = hikou_load_common();
 }
 
 #[cfg(not(feature = "pre_bash_4_4"))]
 #[unsafe(no_mangle)]
-pub extern "C" fn flyline_builtin_load(_arg: *const c_char) -> c_int {
-    flyline_load_common()
+pub extern "C" fn hikou_builtin_load(_arg: *const c_char) -> c_int {
+    hikou_load_common()
 }
 
-const FLYLINE_ENV_VAR_NAME: &str = "FLYLINE_VERSION";
-const FLYLINE_ENV_VAR_VALUE: &str = env!("CARGO_PKG_VERSION");
+const HIKOU_ENV_VAR_NAME: &str = "HIKOU_VERSION";
+const HIKOU_ENV_VAR_VALUE: &str = env!("CARGO_PKG_VERSION");
 
-fn flyline_load_common() -> c_int {
-    log::info!("flyline_builtin_load called, initializing flyline");
+fn hikou_load_common() -> c_int {
+    log::info!("hikou_builtin_load called, initializing hikou");
     // Returning 0 means the load fails
     const SUCCESS: c_int = 1;
     const FAILURE: c_int = 0;
 
-    let already_initialized = FLYLINE_INSTANCE_PTR
+    let already_initialized = HIKOU_INSTANCE_PTR
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .is_some();
     if already_initialized {
-        log::info!("flyline_builtin_load: already initialized, skipping");
+        log::info!("hikou_builtin_load: already initialized, skipping");
         return SUCCESS;
     }
 
     logging::init().unwrap_or_else(|e| {
-        eprintln!("Flyline failed to setup logging: {}", e);
+        eprintln!("Hikou failed to setup logging: {}", e);
     });
 
-    // When do we want to set up flyline's input stream?
+    // When do we want to set up hikou's input stream?
     // shell.c:main:792:set_bash_input: sets up readline if interactive && no_line_editing
 
     // unsafe {
@@ -279,9 +279,9 @@ fn flyline_load_common() -> c_int {
 
     unsafe {
         if bash_symbols::interactive_shell == 0 || bash_symbols::no_line_editing != 0 {
-            log::warn!("Not an interactive shell, flyline will not be loaded");
+            log::warn!("Not an interactive shell, hikou will not be loaded");
             log::info!(
-                "To avoid loading flyline in non-interactive shells, add the following to your .bashrc before the flyline enable line:\nif [[ $- != *i* ]]; then return; fi"
+                "To avoid loading hikou in non-interactive shells, add the following to your .bashrc before the hikou enable line:\nif [[ $- != *i* ]]; then return; fi"
             );
             logging::print_logs_stderr();
             return FAILURE;
@@ -300,13 +300,13 @@ fn flyline_load_common() -> c_int {
     let setup_bash_input = |bash_input: *mut bash_symbols::BashInput| {
         let old_name = unsafe { (*bash_input).name };
         // Bash expects name to be heap allocated so it can free it later
-        let name = c"flyline";
+        let name = c"hikou";
         let name_ptr = unsafe { bash_symbols::locked_xmalloc_cstr(name) };
         unsafe {
             (*bash_input).stream_type = bash_symbols::StreamType::Stdin;
             (*bash_input).name = name_ptr;
-            (*bash_input).getter = Some(flyline_get_char);
-            (*bash_input).ungetter = Some(flyline_unget_char);
+            (*bash_input).getter = Some(hikou_get_char);
+            (*bash_input).ungetter = Some(hikou_unget_char);
             if !old_name.is_null() {
                 bash_symbols::locked_xfree(old_name as *mut libc::c_void);
             }
@@ -314,21 +314,18 @@ fn flyline_load_common() -> c_int {
 
         // Store the Arc globally so C callbacks can access it
         settings::reset_settings();
-        *FLYLINE_INSTANCE_PTR
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(Box::new(Flyline::new()));
+        *HIKOU_INSTANCE_PTR.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(Box::new(Hikou::new()));
 
-        bash_funcs::export_env_var(FLYLINE_ENV_VAR_NAME, FLYLINE_ENV_VAR_VALUE).unwrap_or_else(
-            |e| {
-                log::error!(
-                    "Failed to export environment variable '{}': {}",
-                    FLYLINE_ENV_VAR_NAME,
-                    e
-                );
-            },
-        );
+        bash_funcs::export_env_var(HIKOU_ENV_VAR_NAME, HIKOU_ENV_VAR_VALUE).unwrap_or_else(|e| {
+            log::error!(
+                "Failed to export environment variable '{}': {}",
+                HIKOU_ENV_VAR_NAME,
+                e
+            );
+        });
 
-        let load_dir_var = "FLYLINE_LOAD_DIR";
+        let load_dir_var = "HIKOU_LOAD_DIR";
         let is_load_dir_set = bash_funcs::get_envvar_value(load_dir_var).is_some();
 
         if !is_load_dir_set && let Some(path) = get_library_directory() {
@@ -355,13 +352,13 @@ fn flyline_load_common() -> c_int {
                 std::ffi::CStr::from_ptr(bash_symbols::bash_input.name).to_string_lossy();
 
             if current_input_name.starts_with("readline") {
-                log::trace!("current bash input is readline, replacing it with flyline input");
+                log::trace!("current bash input is readline, replacing it with hikou input");
                 bash_symbols::push_stream(0);
                 setup_bash_input(&raw mut bash_symbols::bash_input);
                 log::set_max_level(log::LevelFilter::Info);
                 return SUCCESS;
-            } else if current_input_name.starts_with("flyline") {
-                log::trace!("current bash input is already flyline, overriding callbacks");
+            } else if current_input_name.starts_with("hikou") {
+                log::trace!("current bash input is already hikou, overriding callbacks");
                 setup_bash_input(&raw mut bash_symbols::bash_input);
                 log::set_max_level(log::LevelFilter::Info);
                 return SUCCESS;
@@ -372,8 +369,8 @@ fn flyline_load_common() -> c_int {
 
         if !bash_symbols::stream_list.is_null() {
             // iterate through the list
-            // if we find a stream of type StStdin or StNone that is already flyline, override callbacks
-            // if we find a stream of type StStdin or StNone that is not flyline, replace it with flyline
+            // if we find a stream of type StStdin or StNone that is already hikou, override callbacks
+            // if we find a stream of type StStdin or StNone that is not hikou, replace it with hikou
             let mut current = bash_symbols::stream_list;
             let mut idx = 0;
             while !current.is_null() {
@@ -394,17 +391,17 @@ fn flyline_load_common() -> c_int {
                 if stream.bash_input.stream_type == bash_symbols::StreamType::Stdin
                     || stream.bash_input.stream_type == bash_symbols::StreamType::None
                 {
-                    if name.starts_with("flyline") {
+                    if name.starts_with("hikou") {
                         log::trace!(
-                            "Found existing flyline input stream in stream_list, overriding callbacks"
+                            "Found existing hikou input stream in stream_list, overriding callbacks"
                         );
                         setup_bash_input(&raw mut (*current).bash_input);
                         log::set_max_level(log::LevelFilter::Info);
                         return SUCCESS;
                     }
-                    // Replace it with flyline
+                    // Replace it with hikou
                     log::trace!(
-                        "Found stream_list entry with type {:?}, setting flyline input stream on this node",
+                        "Found stream_list entry with type {:?}, setting hikou input stream on this node",
                         stream.bash_input.stream_type
                     );
                     setup_bash_input(&raw mut (*current).bash_input);
@@ -415,7 +412,7 @@ fn flyline_load_common() -> c_int {
                 current = stream.next;
                 idx += 1;
             }
-            log::error!("Could not setup flyline");
+            log::error!("Could not setup hikou");
             logging::print_logs_stderr();
             return FAILURE;
         }
@@ -429,18 +426,18 @@ fn flyline_load_common() -> c_int {
 // Maybe I could use a fini_array function to unload, but I doubt its worth the effort.
 #[cfg(not(feature = "pre_bash_4_4"))]
 #[unsafe(no_mangle)]
-pub extern "C" fn flyline_builtin_unload() {
-    log::info!("flyline_builtin_unload called, unloading flyline");
+pub extern "C" fn hikou_builtin_unload() {
+    log::info!("hikou_builtin_unload called, unloading hikou");
 
-    bash_funcs::unset_env_var(FLYLINE_ENV_VAR_NAME).unwrap_or_else(|e| {
+    bash_funcs::unset_env_var(HIKOU_ENV_VAR_NAME).unwrap_or_else(|e| {
         log::error!(
             "Failed to unset environment variable '{}': {}",
-            FLYLINE_ENV_VAR_NAME,
+            HIKOU_ENV_VAR_NAME,
             e
         );
     });
 
-    let had_instance = FLYLINE_INSTANCE_PTR
+    let had_instance = HIKOU_INSTANCE_PTR
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .take()
@@ -487,7 +484,7 @@ unsafe extern "C" {
 fn get_library_directory() -> Option<std::path::PathBuf> {
     unsafe {
         let mut info = std::mem::zeroed::<Dl_info>();
-        let addr = flyline_load_common as *const libc::c_void;
+        let addr = hikou_load_common as *const libc::c_void;
         if dladdr(addr, &mut info) != 0 && !info.dli_fname.is_null() {
             let path_str = std::ffi::CStr::from_ptr(info.dli_fname).to_string_lossy();
             let path = std::path::Path::new(path_str.as_ref());

@@ -1098,9 +1098,9 @@ mod fuzzy_tests {
         assert_eq!(spans[0].style.fg, None);
 
         // Explicit ANSI red marker
-        let red_spans = parse_newline_marker("\x1b[31m[flyline inserted newline]\x1b[m");
+        let red_spans = parse_newline_marker("\x1b[31m[hikou inserted newline]\x1b[m");
         assert_eq!(red_spans.len(), 1);
-        assert_eq!(red_spans[0].content, "[flyline inserted newline]");
+        assert_eq!(red_spans[0].content, "[hikou inserted newline]");
         assert_eq!(red_spans[0].style.fg, Some(Color::Red));
     }
 
@@ -1153,9 +1153,9 @@ mod fuzzy_tests {
 
         // Explicit ANSI red marker
         let (output_red, width_red) =
-            format_newline_marker("\x1b[31m[flyline inserted newline]\x1b[m", false, 80);
+            format_newline_marker("\x1b[31m[hikou inserted newline]\x1b[m", false, 80);
         assert_eq!(width_red, 26);
-        assert_eq!(output_red, "\x1b[31m[flyline inserted newline]\x1b[m");
+        assert_eq!(output_red, "\x1b[31m[hikou inserted newline]\x1b[m");
 
         // ANSI disabled (NO_COLOR)
         let (output_no_color, width_nc) = format_newline_marker("\x1b[33m%", true, 80);

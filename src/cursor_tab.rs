@@ -1,6 +1,6 @@
 //! Next-edit predictions from Cursor Tab (`aiserver.v1.AiService/StreamCpp`).
 //!
-//! When neither history nor tab completion gives an inline suggestion, flyline
+//! When neither history nor tab completion gives an inline suggestion, hikou
 //! sends the command line, the cursor position and context to Cursor's
 //! StreamCpp model. The model can insert, delete or replace text anywhere in
 //! the command line. A plain append at the cursor shows as ghost text; other
@@ -13,6 +13,19 @@
 //! - the edit history of this command line, as Cursor diff records.
 //!
 //! The model uses comments in the file; it ignores StreamCpp context items.
+//!
+//! When to ask and what to show follows Cursor's own client (and the
+//! Cometix-Tab port of it):
+//! - the debounce depends on the last edit: short after a character that
+//!   starts the next part of a command, longer after deletions, longest after
+//!   pastes and other bulk changes, and longer still while few predictions are
+//!   accepted;
+//! - the request intent is `typing`, `line_change` (a request after a pause),
+//!   or `cursor_prediction` (the next edit after an accepted one);
+//! - a prediction is accepted when the command line reaches it, and rejected
+//!   when the user dismisses it or edits away from it. Predictions that undo
+//!   the last edit, repeat a recently rejected one, or add a lot of text are
+//!   not shown.
 //!
 //! The request is a Connect-RPC (`application/connect+proto`) call over HTTP/2.
 //! It runs as a `/usr/bin/curl` child process, so the event loop only polls it
@@ -35,8 +48,29 @@ const STREAM_CPP_URL: &str = "https://api2.cursor.sh/aiserver.v1.AiService/Strea
 const CLIENT_VERSION: &str = "3.0.16";
 /// The name of the file the model edits.
 const FILE_PATH: &str = "commands.sh";
-/// Time without buffer changes before a request starts.
-const DEBOUNCE: Duration = Duration::from_millis(150);
+/// Time without changes before a request starts, after typing, deleting,
+/// and bulk changes (pastes, undo, accepted suggestions).
+const DEBOUNCE_TYPING: Duration = Duration::from_millis(150);
+const DEBOUNCE_DELETING: Duration = Duration::from_millis(350);
+const DEBOUNCE_BULK: Duration = Duration::from_millis(700);
+/// Debounce after typing one of `TRIGGER_CHARS`.
+const DEBOUNCE_TRIGGER: Duration = Duration::from_millis(45);
+/// Characters after which the next part of a command usually starts.
+const TRIGGER_CHARS: &[char] = &[' ', '|', '=', '/', '-', '$', '&', ';', '('];
+/// A change that inserts or deletes more characters than this is a bulk
+/// change, like a paste.
+const BULK_CHANGE_CHARS: usize = 20;
+/// Below this acceptance rate the debounce is `LOW_ACCEPTANCE_FACTOR` longer.
+const LOW_ACCEPTANCE: f64 = 0.3;
+const LOW_ACCEPTANCE_FACTOR: f64 = 1.3;
+/// Weight of the newest fate in the acceptance rate.
+const ACCEPTANCE_SMOOTHING: f64 = 0.2;
+/// Number of rejected predictions that are not shown again.
+const MAX_REJECTED: usize = 20;
+/// A request after this much time without edits has the `line_change` intent.
+const LINE_CHANGE_IDLE: Duration = Duration::from_secs(2);
+/// Predictions that add more characters than this are not shown.
+const MAX_ADDED_CHARS: usize = 300;
 const TIMEOUT_SECS: f64 = 4.0;
 /// Number of recent unique history commands sent as context above the command
 /// line. More context makes the model suggest less often.
@@ -125,6 +159,37 @@ pub(crate) fn history_context<'a>(
 pub(crate) struct BufferEdit {
     pub before: String,
     pub after: String,
+    /// When the change was last extended, in milliseconds since the epoch.
+    pub time_ms: u64,
+}
+
+/// The kind of the last change of the command line.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum EditKind {
+    #[default]
+    Typing,
+    Deleting,
+    /// A paste, undo, or accepted suggestion.
+    Bulk,
+}
+
+impl EditKind {
+    /// The kind of the change from `before` to `after`.
+    fn of(before: &str, after: &str) -> Self {
+        let (start, end) = changed_region(before, after);
+        let inserted = after[start..end].chars().count();
+        let deleted_end = before.len() - (after.len() - end);
+        let deleted = before
+            .get(start..deleted_end.max(start))
+            .map_or(0, |s| s.chars().count());
+        if inserted > BULK_CHANGE_CHARS || deleted > BULK_CHANGE_CHARS {
+            Self::Bulk
+        } else if inserted == 0 {
+            Self::Deleting
+        } else {
+            Self::Typing
+        }
+    }
 }
 
 /// The changes of the command line in this prompt. Typing in one place makes
@@ -135,6 +200,8 @@ pub(crate) struct EditHistory {
     last: Option<String>,
     /// Where the previous change ended, in the buffer after it.
     last_change_end: usize,
+    last_kind: EditKind,
+    last_change_at: Option<Instant>,
 }
 
 impl EditHistory {
@@ -146,12 +213,16 @@ impl EditHistory {
             return;
         }
         let (start, end) = changed_region(&last, buffer);
+        self.last_kind = EditKind::of(&last, buffer);
+        self.last_change_at = Some(Instant::now());
+        let time_ms = now_ms();
         let continues = self.records.last().is_some_and(|prev| prev.after == last)
             && start + 1 >= self.last_change_end
             && start <= self.last_change_end + 1;
         self.last_change_end = end;
         if continues && let Some(prev) = self.records.last_mut() {
             prev.after = buffer.to_string();
+            prev.time_ms = time_ms;
             if prev.after == prev.before {
                 self.records.pop();
             }
@@ -160,6 +231,7 @@ impl EditHistory {
         self.records.push(BufferEdit {
             before: last,
             after: buffer.to_string(),
+            time_ms,
         });
         if self.records.len() > MAX_EDIT_RECORDS {
             self.records.remove(0);
@@ -168,6 +240,15 @@ impl EditHistory {
 
     pub fn records(&self) -> &[BufferEdit] {
         &self.records
+    }
+
+    pub fn last_kind(&self) -> EditKind {
+        self.last_kind
+    }
+
+    /// Time since the last change, or `None` before the first one.
+    pub fn idle_for(&self) -> Option<Duration> {
+        self.last_change_at.map(|at| at.elapsed())
     }
 }
 
@@ -319,9 +400,106 @@ pub(crate) fn cursor_after_accept(buffer: &str, line: &str) -> usize {
 
 // ── State machine owned by the app ──────────────────────────────────────────
 
+/// Why a request is sent (`CppIntentInfo.source`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Intent {
+    Typing,
+    /// The first request after a pause in editing.
+    LineChange,
+    /// The next edit after an accepted prediction.
+    CursorPrediction,
+}
+
+impl Intent {
+    fn source(self) -> &'static str {
+        match self {
+            Self::Typing => "typing",
+            Self::LineChange => "line_change",
+            Self::CursorPrediction => "cursor_prediction",
+        }
+    }
+}
+
+/// What the user did with earlier predictions. It outlives one prompt.
+#[derive(Debug)]
+pub(crate) struct Feedback {
+    /// Moving average of accepted (1) and rejected (0) predictions.
+    acceptance: f64,
+    /// Rejected predicted command lines, oldest first.
+    rejected: std::collections::VecDeque<String>,
+}
+
+impl Default for Feedback {
+    fn default() -> Self {
+        Self {
+            acceptance: 0.5,
+            rejected: Default::default(),
+        }
+    }
+}
+
+impl Feedback {
+    fn record(&mut self, accepted: bool) {
+        let fate = if accepted { 1.0 } else { 0.0 };
+        self.acceptance =
+            ACCEPTANCE_SMOOTHING * fate + (1.0 - ACCEPTANCE_SMOOTHING) * self.acceptance;
+    }
+
+    fn accept(&mut self, line: &str) {
+        log::debug!("Cursor Tab: accepted {:?}", line);
+        self.record(true);
+        self.rejected.retain(|l| l != line);
+    }
+
+    fn reject(&mut self, line: String) {
+        log::debug!("Cursor Tab: rejected {:?}", line);
+        self.record(false);
+        if !self.rejected.contains(&line) {
+            self.rejected.push_back(line);
+        }
+        if self.rejected.len() > MAX_REJECTED {
+            self.rejected.pop_front();
+        }
+    }
+
+    fn was_rejected(&self, line: &str) -> bool {
+        self.rejected.iter().any(|l| l == line)
+    }
+}
+
+/// The time to wait without changes before asking for `before_cursor` (the
+/// command line up to the cursor) after an edit of kind `kind`.
+fn debounce(kind: EditKind, before_cursor: &str, acceptance: f64) -> Duration {
+    if kind == EditKind::Typing && before_cursor.ends_with(TRIGGER_CHARS) {
+        return DEBOUNCE_TRIGGER;
+    }
+    let base = match kind {
+        EditKind::Typing => DEBOUNCE_TYPING,
+        EditKind::Deleting => DEBOUNCE_DELETING,
+        EditKind::Bulk => DEBOUNCE_BULK,
+    };
+    if acceptance < LOW_ACCEPTANCE {
+        base.mul_f64(LOW_ACCEPTANCE_FACTOR)
+    } else {
+        base
+    }
+}
+
+/// A request that starts once its debounce has elapsed.
+struct Due {
+    buffer: String,
+    cursor: usize,
+    at: Instant,
+    intent: Intent,
+}
+
 struct PendingRequest {
     buffer: String,
     request: FileRequest,
+    /// The command line before the last edit; a prediction of it undoes the
+    /// edit.
+    reverted: Option<String>,
+    started: Instant,
     child: KillOnDropChild,
     files: TempFiles,
 }
@@ -329,17 +507,19 @@ struct PendingRequest {
 /// Debounce, in-flight request, and last answer of Cursor Tab.
 #[derive(Default)]
 pub(crate) struct CursorTab {
-    due: Option<((String, usize), Instant)>,
+    due: Option<Due>,
     pending: Option<PendingRequest>,
     /// The buffer and cursor of the last request sent, so each is asked once.
     asked: Option<(String, usize)>,
     prediction: Option<Prediction>,
+    /// The last accepted prediction, until the request for the next edit.
+    accepted: Option<String>,
 }
 
 impl std::fmt::Debug for CursorTab {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CursorTab")
-            .field("due", &self.due.as_ref().map(|(b, _)| b))
+            .field("due", &self.due.as_ref().map(|d| &d.buffer))
             .field("pending", &self.pending.as_ref().map(|p| &p.buffer))
             .field("prediction", &self.prediction)
             .finish()
@@ -353,27 +533,72 @@ impl CursorTab {
         is_between(&p.base, buffer, &p.line).then_some(p.line.as_str())
     }
 
+    /// Records the fate of the prediction for the new `buffer`: accepted when
+    /// the buffer reached it, rejected when the buffer moved away from it.
+    pub fn observe(&mut self, buffer: &str, feedback: &mut Feedback) {
+        let Some(p) = self.prediction.as_ref() else {
+            return;
+        };
+        if buffer == p.line {
+            feedback.accept(&p.line);
+            self.accepted = self.prediction.take().map(|p| p.line);
+        } else if !is_between(&p.base, buffer, &p.line)
+            && let Some(p) = self.prediction.take()
+        {
+            feedback.reject(p.line);
+        }
+    }
+
+    /// The user dismissed the shown prediction.
+    pub fn reject(&mut self, feedback: &mut Feedback) {
+        if let Some(p) = self.prediction.take() {
+            feedback.reject(p.line);
+        }
+    }
+
     /// Ask the model for `buffer` with the cursor at `cursor` once the buffer
-    /// stops changing.
-    pub fn schedule(&mut self, buffer: &str, cursor: usize) {
-        self.schedule_after(buffer, cursor, DEBOUNCE);
+    /// stops changing, or at once for the next edit after an accepted
+    /// prediction.
+    pub fn schedule(
+        &mut self,
+        buffer: &str,
+        cursor: usize,
+        edits: &EditHistory,
+        feedback: &Feedback,
+    ) {
+        if self.accepted.take().is_some_and(|line| line == buffer) {
+            self.schedule_after(buffer, cursor, Duration::ZERO, Intent::CursorPrediction);
+            return;
+        }
+        let intent = if edits.idle_for().is_none_or(|d| d >= LINE_CHANGE_IDLE) {
+            Intent::LineChange
+        } else {
+            Intent::Typing
+        };
+        let before_cursor = &buffer[..floor_char_boundary(buffer, cursor)];
+        let delay = debounce(edits.last_kind(), before_cursor, feedback.acceptance);
+        self.schedule_after(buffer, cursor, delay, intent);
     }
 
-    /// Ask the model at once, e.g. for the next edit after an accepted one.
-    pub fn schedule_now(&mut self, buffer: &str, cursor: usize) {
-        self.schedule_after(buffer, cursor, Duration::ZERO);
-    }
-
-    fn schedule_after(&mut self, buffer: &str, cursor: usize, delay: Duration) {
-        let key = (buffer.to_string(), cursor);
-        let already_asked =
-            self.due.as_ref().is_some_and(|(k, _)| *k == key) || self.asked.as_ref() == Some(&key);
+    fn schedule_after(&mut self, buffer: &str, cursor: usize, delay: Duration, intent: Intent) {
+        let already_asked = self
+            .due
+            .as_ref()
+            .is_some_and(|d| d.buffer == buffer && d.cursor == cursor)
+            || self
+                .asked
+                .as_ref()
+                .is_some_and(|(b, c)| b == buffer && *c == cursor);
         if already_asked || self.prediction_for(buffer).is_some() {
             return;
         }
         self.pending = None;
-        // `due` holds the time the request may start.
-        self.due = Some((key, Instant::now() + delay));
+        self.due = Some(Due {
+            buffer: buffer.to_string(),
+            cursor,
+            at: Instant::now() + delay,
+            intent,
+        });
     }
 
     /// Drop the scheduled and in-flight requests and the prediction.
@@ -382,26 +607,38 @@ impl CursorTab {
         self.pending = None;
         self.asked = None;
         self.prediction = None;
+        self.accepted = None;
     }
 
     /// The buffer and cursor of a request whose debounce has elapsed.
     pub fn due_request(&self) -> Option<(&str, usize)> {
         self.due
             .as_ref()
-            .filter(|(_, at)| Instant::now() >= *at)
-            .map(|((b, c), _)| (b.as_str(), *c))
+            .filter(|d| Instant::now() >= d.at)
+            .map(|d| (d.buffer.as_str(), d.cursor))
     }
 
     pub fn start(&mut self, ctx: RequestContext) {
-        self.due = None;
+        let intent = self.due.take().map_or(Intent::Typing, |d| d.intent);
         self.asked = Some((ctx.buffer.clone(), ctx.cursor));
-        let request = FileRequest::new(&ctx);
-        log::trace!("Cursor Tab request file:\n{}", request.contents);
+        let request = FileRequest::new(&ctx, intent);
+        log::trace!(
+            "Cursor Tab request ({}) file:\n{}",
+            intent.source(),
+            request.contents
+        );
+        let reverted = ctx
+            .edits
+            .last()
+            .filter(|e| e.after == ctx.buffer)
+            .map(|e| e.before.clone());
         match spawn_request(&request) {
             Ok((child, files)) => {
                 self.pending = Some(PendingRequest {
                     buffer: ctx.buffer,
                     request,
+                    reverted,
+                    started: Instant::now(),
                     child,
                     files,
                 });
@@ -412,7 +649,7 @@ impl CursorTab {
 
     /// Returns `true` when an answer has arrived and the prediction may have
     /// changed.
-    pub fn poll(&mut self) -> bool {
+    pub fn poll(&mut self, feedback: &Feedback) -> bool {
         let Some(pending) = self.pending.as_mut() else {
             return false;
         };
@@ -446,24 +683,35 @@ impl CursorTab {
                 return false;
             }
         };
-        match predicted_buffer(&pending.request, &edits) {
-            Some(line) => {
-                log::info!("Cursor Tab prediction for {:?}: {:?}", pending.buffer, line);
-                self.prediction = Some(Prediction {
-                    base: pending.buffer,
-                    line,
-                });
-                true
-            }
-            None => {
-                log::debug!(
-                    "Cursor Tab: no prediction for {:?} in {:?}",
-                    pending.buffer,
-                    edits
-                );
-                false
-            }
+        let elapsed = pending.started.elapsed();
+        let Some(line) = predicted_buffer(&pending.request, &edits) else {
+            log::debug!(
+                "Cursor Tab: no prediction for {:?} in {:?} ({:?})",
+                pending.buffer,
+                edits,
+                elapsed
+            );
+            return false;
+        };
+        if pending.reverted.as_deref() == Some(line.as_str()) {
+            log::debug!("Cursor Tab: {:?} undoes the last edit", line);
+            return false;
         }
+        if feedback.was_rejected(&line) {
+            log::debug!("Cursor Tab: {:?} was rejected before", line);
+            return false;
+        }
+        log::info!(
+            "Cursor Tab prediction for {:?}: {:?} ({:?})",
+            pending.buffer,
+            line,
+            elapsed
+        );
+        self.prediction = Some(Prediction {
+            base: pending.buffer,
+            line,
+        });
+        true
     }
 }
 
@@ -478,14 +726,17 @@ struct FileRequest {
     buffer_line: usize,
     /// 0-indexed caret line and UTF-16 column.
     caret: (usize, usize),
-    /// Cursor diff records of the command line edits.
-    diff_records: Vec<String>,
+    /// Cursor diff records of the command line edits, with the time of each
+    /// in milliseconds since the epoch.
+    diff_records: Vec<(String, u64)>,
+    cwd: String,
+    intent: Intent,
 }
 
 impl FileRequest {
     /// The file: a cwd comment, the context sections as comments, the
     /// history, and the command line last.
-    fn new(ctx: &RequestContext) -> Self {
+    fn new(ctx: &RequestContext, intent: Intent) -> Self {
         let mut contents = format!("# cwd: {}\n", ctx.cwd);
         for section in &ctx.sections {
             contents.push_str(&format!("# {}:\n", section.title));
@@ -520,14 +771,16 @@ impl FileRequest {
         let diff_records = ctx
             .edits
             .iter()
-            .map(|e| diff_record(&e.before, &e.after, buffer_line))
-            .filter(|r| !r.is_empty())
+            .map(|e| (diff_record(&e.before, &e.after, buffer_line), e.time_ms))
+            .filter(|(r, _)| !r.is_empty())
             .collect();
         Self {
             contents,
             buffer_line,
             caret: (caret_line, caret_col),
             diff_records,
+            cwd: ctx.cwd.clone(),
+            intent,
         }
     }
 }
@@ -599,22 +852,27 @@ fn predicted_buffer(req: &FileRequest, edits: &[LineEdit]) -> Option<String> {
     let predicted = buffer.join("\n");
     let current = lines[req.buffer_line..].join("\n");
     let changed = predicted.trim_end() != current.trim_end() && !predicted.trim().is_empty();
-    (changed && keeps_most_of(&current, &predicted)).then_some(predicted)
+    (changed && is_plausible_edit(&current, &predicted)).then_some(predicted)
 }
 
-/// Whether `predicted` keeps at least half of the characters of `current`. A
-/// prediction that throws away most of what the user typed is a different
-/// command, not an edit of it.
-fn keeps_most_of(current: &str, predicted: &str) -> bool {
+/// Whether `predicted` keeps at least half of the characters of `current` and
+/// adds at most `MAX_ADDED_CHARS`. A prediction that throws away most of what
+/// the user typed is a different command, not an edit of it; one that adds a
+/// lot of text is a guess.
+fn is_plausible_edit(current: &str, predicted: &str) -> bool {
     if current.len() > MAX_DIFF_LEN || predicted.len() > MAX_DIFF_LEN {
         return false;
     }
     let total = current.chars().count();
-    let kept = similar::TextDiff::from_chars(current, predicted)
-        .iter_all_changes()
-        .filter(|c| c.tag() == ChangeTag::Equal)
-        .count();
-    kept * 2 >= total
+    let (mut kept, mut added) = (0, 0);
+    for change in similar::TextDiff::from_chars(current, predicted).iter_all_changes() {
+        match change.tag() {
+            ChangeTag::Equal => kept += 1,
+            ChangeTag::Insert => added += 1,
+            ChangeTag::Delete => {}
+        }
+    }
+    kept * 2 >= total && added <= MAX_ADDED_CHARS
 }
 
 // ── curl child process ──────────────────────────────────────────────────────
@@ -633,7 +891,7 @@ impl Drop for TempFiles {
 }
 
 fn private_temp_path(kind: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("flyline-cursor-{}-{}", uuid::Uuid::now_v7(), kind))
+    std::env::temp_dir().join(format!("hikou-cursor-{}-{}", uuid::Uuid::now_v7(), kind))
 }
 
 fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -846,6 +1104,11 @@ fn push_varint_field(buf: &mut Vec<u8>, field: u32, val: u64) {
     push_varint(buf, val);
 }
 
+fn push_double_field(buf: &mut Vec<u8>, field: u32, val: f64) {
+    push_tag(buf, field, 1);
+    buf.extend_from_slice(&val.to_le_bytes());
+}
+
 fn push_bytes_field(buf: &mut Vec<u8>, field: u32, bytes: &[u8]) {
     push_tag(buf, field, 2);
     push_varint(buf, bytes.len() as u64);
@@ -853,7 +1116,8 @@ fn push_bytes_field(buf: &mut Vec<u8>, field: u32, bytes: &[u8]) {
 }
 
 /// A `StreamCppRequest` for the shell-script file of `req`: the file with the
-/// caret and the diff history of the command line (`file_diff_histories`).
+/// caret, the cwd as the workspace root, the diff history of the command line
+/// (`file_diff_histories`) and the intent.
 fn encode_request(req: &FileRequest) -> Vec<u8> {
     let mut pos = Vec::new();
     push_varint_field(&mut pos, 1, req.caret.0 as u64);
@@ -866,6 +1130,8 @@ fn encode_request(req: &FileRequest) -> Vec<u8> {
     push_bytes_field(&mut file, 5, b"shellscript");
     push_varint_field(&mut file, 8, req.contents.split('\n').count() as u64);
     push_varint_field(&mut file, 14, req.diff_records.len() as u64 + 1);
+    push_bytes_field(&mut file, 19, req.cwd.as_bytes());
+    push_bytes_field(&mut file, 20, b"\n");
 
     let mut req_buf = Vec::new();
     push_bytes_field(&mut req_buf, 1, &file);
@@ -873,15 +1139,19 @@ fn encode_request(req: &FileRequest) -> Vec<u8> {
     if !req.diff_records.is_empty() {
         let mut hist = Vec::new();
         push_bytes_field(&mut hist, 1, FILE_PATH.as_bytes());
-        for record in &req.diff_records {
+        for (record, _) in &req.diff_records {
             push_bytes_field(&mut hist, 2, record.as_bytes());
+        }
+        for (_, time_ms) in &req.diff_records {
+            push_double_field(&mut hist, 3, *time_ms as f64);
         }
         push_bytes_field(&mut req_buf, 7, &hist);
     }
 
     let mut intent = Vec::new();
-    push_bytes_field(&mut intent, 1, b"typing");
+    push_bytes_field(&mut intent, 1, req.intent.source().as_bytes());
     push_bytes_field(&mut req_buf, 16, &intent);
+    push_varint_field(&mut req_buf, 17, 1); // enable_more_context
     push_varint_field(&mut req_buf, 27, 1);
     push_varint_field(&mut req_buf, 28, 1);
     req_buf
@@ -1092,6 +1362,22 @@ mod tests {
         }
     }
 
+    fn buffer_edit(before: &str, after: &str) -> BufferEdit {
+        BufferEdit {
+            before: before.into(),
+            after: after.into(),
+            time_ms: 7,
+        }
+    }
+
+    /// The before and after text of the records of `h`.
+    fn texts(h: &EditHistory) -> Vec<(&str, &str)> {
+        h.records()
+            .iter()
+            .map(|e| (e.before.as_str(), e.after.as_str()))
+            .collect()
+    }
+
     fn ctx(history: &[&str], buffer: &str, cursor: usize) -> RequestContext {
         RequestContext {
             cwd: "/tmp".into(),
@@ -1112,7 +1398,7 @@ mod tests {
                 .into(),
             max_lines: 3,
         }];
-        let req = FileRequest::new(&c);
+        let req = FileRequest::new(&c, Intent::Typing);
         assert_eq!(
             req.contents,
             "# cwd: /tmp\n# browse session --help:\n#   USAGE\n#     browse session <subcommand>\n#     new   Create a session\nls\nbrowse session n"
@@ -1123,7 +1409,7 @@ mod tests {
 
     #[test]
     fn caret_follows_the_cursor_in_a_multiline_buffer() {
-        let req = FileRequest::new(&ctx(&["ls"], "echo é\nfor x in y", 9));
+        let req = FileRequest::new(&ctx(&["ls"], "echo é\nfor x in y", 9), Intent::Typing);
         // `# cwd`, `ls`, then the buffer on lines 2 and 3.
         assert_eq!(req.buffer_line, 2);
         assert_eq!(req.caret, (3, 1));
@@ -1132,17 +1418,17 @@ mod tests {
     #[test]
     fn diff_records_number_the_lines_of_the_file() {
         let mut c = ctx(&["ls"], "git status", 10);
-        c.edits = vec![BufferEdit {
-            before: "git stauts".into(),
-            after: "git status".into(),
-        }];
-        let req = FileRequest::new(&c);
-        assert_eq!(req.diff_records, vec!["3-|git stauts\n3+|git status\n"]);
+        c.edits = vec![buffer_edit("git stauts", "git status")];
+        let req = FileRequest::new(&c, Intent::Typing);
+        assert_eq!(
+            req.diff_records,
+            vec![("3-|git stauts\n3+|git status\n".to_string(), 7)]
+        );
     }
 
     fn predict(history: &[&str], buffer: &str, edits: &[LineEdit]) -> Option<String> {
         predicted_buffer(
-            &FileRequest::new(&ctx(history, buffer, buffer.len())),
+            &FileRequest::new(&ctx(history, buffer, buffer.len()), Intent::Typing),
             edits,
         )
     }
@@ -1273,13 +1559,7 @@ mod tests {
         for b in ["git", "git ", "git s", "git st"] {
             h.observe(b);
         }
-        assert_eq!(
-            h.records(),
-            [BufferEdit {
-                before: "git".into(),
-                after: "git st".into()
-            }]
-        );
+        assert_eq!(texts(&h), [("git", "git st")]);
         // An edit at the start is a new record.
         h.observe("sgit st");
         assert_eq!(h.records().len(), 2);
@@ -1307,18 +1587,130 @@ mod tests {
             h.observe(b);
         }
         assert_eq!(
-            h.records(),
+            texts(&h),
             [
-                BufferEdit {
-                    before: "".into(),
-                    after: "run --name web -v web:/d".into()
-                },
-                BufferEdit {
-                    before: "run --name web -v web:/d".into(),
-                    after: "run --name api -v web:/d".into()
-                },
+                ("", "run --name web -v web:/d"),
+                ("run --name web -v web:/d", "run --name api -v web:/d"),
             ]
         );
+    }
+
+    #[test]
+    fn edit_kind_tells_typing_deleting_and_bulk_changes_apart() {
+        assert_eq!(EditKind::of("git st", "git sta"), EditKind::Typing);
+        assert_eq!(EditKind::of("gti", "git"), EditKind::Typing);
+        assert_eq!(EditKind::of("git sta", "git st"), EditKind::Deleting);
+        let pasted = "https://github.com/ducan-ne/hikou";
+        assert_eq!(
+            EditKind::of("git clone ", &format!("git clone {pasted}")),
+            EditKind::Bulk
+        );
+        assert_eq!(
+            EditKind::of("docker compose up --build -d", "docker"),
+            EditKind::Bulk
+        );
+    }
+
+    #[test]
+    fn debounce_depends_on_the_last_edit_and_acceptance() {
+        assert_eq!(debounce(EditKind::Typing, "git st", 0.5), DEBOUNCE_TYPING);
+        assert_eq!(debounce(EditKind::Typing, "git ", 0.5), DEBOUNCE_TRIGGER);
+        assert_eq!(debounce(EditKind::Typing, "ls -", 0.5), DEBOUNCE_TRIGGER);
+        // A deletion that leaves a space is not a trigger.
+        assert_eq!(debounce(EditKind::Deleting, "git ", 0.5), DEBOUNCE_DELETING);
+        assert_eq!(debounce(EditKind::Bulk, "git ", 0.5), DEBOUNCE_BULK);
+        assert!(debounce(EditKind::Typing, "git st", 0.1) > DEBOUNCE_TYPING);
+    }
+
+    fn tab_with(base: &str, line: &str) -> CursorTab {
+        CursorTab {
+            prediction: Some(Prediction {
+                base: base.into(),
+                line: line.into(),
+            }),
+            ..CursorTab::default()
+        }
+    }
+
+    #[test]
+    fn reaching_the_prediction_accepts_it_and_asks_for_the_next_edit() {
+        let mut feedback = Feedback::default();
+        let mut tab = tab_with("git st", "git status");
+        tab.observe("git sta", &mut feedback);
+        assert!(tab.prediction.is_some());
+        tab.observe("git status", &mut feedback);
+        assert!(tab.prediction.is_none());
+        assert!(feedback.acceptance > 0.5);
+
+        tab.schedule("git status", 10, &EditHistory::default(), &feedback);
+        let due = tab.due.as_ref().unwrap();
+        assert_eq!(due.intent, Intent::CursorPrediction);
+        assert!(tab.due_request().is_some());
+    }
+
+    #[test]
+    fn editing_away_from_the_prediction_rejects_it() {
+        let mut feedback = Feedback::default();
+        let mut tab = tab_with("git st", "git status --short");
+        tab.observe("git stx", &mut feedback);
+        assert!(tab.prediction.is_none());
+        assert!(feedback.acceptance < 0.5);
+        assert!(feedback.was_rejected("git status --short"));
+
+        let mut tab = tab_with("git st", "git status");
+        tab.reject(&mut feedback);
+        assert!(feedback.was_rejected("git status"));
+        // Accepting the same line later takes it off the rejected list.
+        let mut tab = tab_with("git st", "git status");
+        tab.observe("git status", &mut feedback);
+        assert!(!feedback.was_rejected("git status"));
+    }
+
+    #[test]
+    fn rejected_list_keeps_the_newest_lines() {
+        let mut feedback = Feedback::default();
+        for i in 0..=MAX_REJECTED {
+            feedback.reject(format!("echo {i}"));
+        }
+        assert!(!feedback.was_rejected("echo 0"));
+        assert!(feedback.was_rejected(&format!("echo {MAX_REJECTED}")));
+    }
+
+    #[test]
+    fn requests_after_a_pause_are_line_changes() {
+        let feedback = Feedback::default();
+        let mut edits = EditHistory::default();
+        edits.observe("git");
+        edits.observe("git ");
+        let mut tab = CursorTab::default();
+        tab.schedule("git ", 4, &edits, &feedback);
+        assert_eq!(tab.due.as_ref().unwrap().intent, Intent::Typing);
+
+        edits.last_change_at = Some(Instant::now() - LINE_CHANGE_IDLE);
+        tab.schedule("git ", 2, &edits, &feedback);
+        assert_eq!(tab.due.as_ref().unwrap().intent, Intent::LineChange);
+    }
+
+    #[test]
+    fn prediction_that_adds_a_lot_of_text_is_rejected() {
+        let long = format!("echo {}", "x".repeat(MAX_ADDED_CHARS + 1));
+        assert_eq!(predict(&["ls"], "echo", &[edit(3, 3, &long)]), None);
+    }
+
+    #[test]
+    fn request_sends_intent_cwd_and_more_context() {
+        let mut c = ctx(&["ls"], "git status", 10);
+        c.edits = vec![buffer_edit("git stauts", "git status")];
+        let body = encode_request(&FileRequest::new(&c, Intent::LineChange));
+        let has = |needle: &[u8]| body.windows(needle.len()).any(|w| w == needle);
+        assert!(has(b"line_change"));
+        assert!(has(b"/tmp"));
+        // enable_more_context = true: field 17, varint.
+        assert!(has(&[0x88, 0x01, 0x01]));
+        // diff_history_timestamps: field 3, 64-bit, 7.0.
+        let mut ts = vec![0x19];
+        ts.extend_from_slice(&7f64.to_le_bytes());
+        assert!(has(&ts));
     }
 
     #[test]
@@ -1409,11 +1801,23 @@ mod tests {
     }
 
     fn run_live(c: RequestContext) -> Option<Prediction> {
-        let mut tab = CursorTab::default();
+        run_live_as(c, Intent::Typing)
+    }
+
+    fn run_live_as(c: RequestContext, intent: Intent) -> Option<Prediction> {
+        let mut tab = CursorTab {
+            due: Some(Due {
+                buffer: c.buffer.clone(),
+                cursor: c.cursor,
+                at: Instant::now(),
+                intent,
+            }),
+            ..CursorTab::default()
+        };
         tab.start(c);
         let started = Instant::now();
         while tab.pending.is_some() && started.elapsed() < Duration::from_secs(6) {
-            tab.poll();
+            tab.poll(&Feedback::default());
             std::thread::sleep(Duration::from_millis(20));
         }
         println!(
@@ -1436,6 +1840,18 @@ mod tests {
             13,
         ));
 
+        for intent in [Intent::LineChange, Intent::CursorPrediction] {
+            println!("append, {}:", intent.source());
+            run_live_as(
+                ctx(
+                    &["cd project", "git status", "git add -A"],
+                    "git commit -m",
+                    13,
+                ),
+                intent,
+            );
+        }
+
         println!("typo before the caret:");
         run_live(ctx(
             &["git status", "git log --oneline"],
@@ -1446,20 +1862,13 @@ mod tests {
         println!("rename from the edit history:");
         let mut c = ctx(
             &["ls"],
-            "docker run --name web -v web-data:/data web-image",
-            16,
+            "docker run --name api -v web-data:/data web-image",
+            21,
         );
-        c.edits = vec![BufferEdit {
-            before: "docker run --name api -v web-data:/data web-image".into(),
-            after: "docker run --name web -v web-data:/data web-image".into(),
-        }];
-        c.buffer = "docker run --name api -v api-data:/data api-image".into();
-        c.edits = vec![BufferEdit {
-            before: "docker run --name web -v web-data:/data web-image".into(),
-            after: "docker run --name api -v web-data:/data web-image".into(),
-        }];
-        c.buffer = "docker run --name api -v web-data:/data web-image".into();
-        c.cursor = 21;
+        c.edits = vec![buffer_edit(
+            "docker run --name web -v web-data:/data web-image",
+            "docker run --name api -v web-data:/data web-image",
+        )];
         run_live(c);
 
         for (label, records) in [
@@ -1468,14 +1877,11 @@ mod tests {
         ] {
             println!("{label}");
             let all = vec![
-                BufferEdit {
-                    before: String::new(),
-                    after: "docker run --name web -v web-data:/data web-image".into(),
-                },
-                BufferEdit {
-                    before: "docker run --name web -v web-data:/data web-image".into(),
-                    after: "docker run --name api -v web-data:/data web-image".into(),
-                },
+                buffer_edit("", "docker run --name web -v web-data:/data web-image"),
+                buffer_edit(
+                    "docker run --name web -v web-data:/data web-image",
+                    "docker run --name api -v web-data:/data web-image",
+                ),
             ];
             let mut c = ctx(
                 &["git status", "ls"],

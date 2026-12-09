@@ -370,12 +370,12 @@ mod tests {
     #[test]
     fn path_argument() {
         assert_eq!(
-            steps("cd ~/projects/git|hub/flyline && ls"),
+            steps("cd ~/projects/git|hub/hikou && ls"),
             [
                 "github",
-                "~/projects/github/flyline",
-                "cd ~/projects/github/flyline",
-                "cd ~/projects/github/flyline && ls",
+                "~/projects/github/hikou",
+                "cd ~/projects/github/hikou",
+                "cd ~/projects/github/hikou && ls",
             ]
         );
     }

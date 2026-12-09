@@ -25,14 +25,14 @@ pub(crate) const CHANGELOG: &str = r#"# Changelog
 - **OSC 52 paste**: Replaced custom OSC 52 querying with crossterm's native RequestClipboardContents.
 
 ## v1.2.2 (2026-07-01)
-- **Changelog command**: Added `flyline changelog` command to display user-facing changelogs
-- **Upgrade assistant**: Added `flyline upgrade` command which pre-fills the prompt line with the curl installer command.
+- **Changelog command**: Added `hikou changelog` command to display user-facing changelogs
+- **Upgrade assistant**: Added `hikou upgrade` command which pre-fills the prompt line with the curl installer command.
 - **Installer improvements**: Streamlined `install.sh` to run non-interactively, resolving target folders automatically.
 
 ## v1.2.3 (2026-07-02)
 - **Thread safety**: Added `BASH_LOCK` to prevent concurrency crashes when accessing Bash FFI from background threads.
 - **Log forwarding**: Pipes tab-completion child logs back to the parent to prevent double-logging and preserve trails.
-- **Fuzzy mode**: Added `flyline suggestions set-fuzzy-mode` (`all`, `none`, `folder-prefixes`) for folder prefix matching.
+- **Fuzzy mode**: Added `hikou suggestions set-fuzzy-mode` (`all`, `none`, `folder-prefixes`) for folder prefix matching.
 
 ## v1.2.4 (2026-07-03)
 - **Safety guards**: Fixed a Use-After-Free (UAF) issue, added safety guards, and enforced usage of the thread manager.
@@ -52,14 +52,14 @@ pub(crate) const CHANGELOG: &str = r#"# Changelog
 - **Leader key visual feedback**: Introduced the `leader-mode` prompt widget to display visual indicators (like ` X `) in the prompt when the leader key state is active.
 - **String insertion action**: `insertString(...)` action allows inserting arbitrary strings into the buffer.
 - **Strict modifier matching**: Switched to strict modifier equality matching to prevent modifier-overlap conflicts when dispatching key actions.
-- **Key list autocomplete & completion**: Added autocomplete support for listing keybindings for a specific key event (`flyline key list <key>`).
+- **Key list autocomplete & completion**: Added autocomplete support for listing keybindings for a specific key event (`hikou key list <key>`).
 
 ## v1.4.0 (2026-07-26)
 - **Inline viewport smooth height**: Viewport height pre-allocates to available space down to the bottom of the screen without scrolling up, eliminating viewport resize flicker when opening popups.
 - **Third-party integration**: Enhanced support and terminal state synchronization for third-party tools (Atuin, FZF).
 - **Customizable PS2**: Added support for customizable PS2 multi-line prompt rendering.
 - **Packaging & build systems**: Added Nix flake packaging, Arch Linux build fixes, and `SOURCE_DATE_EPOCH` support for reproducible build timestamps.
-- **Settings & config**: Exposed Flycomp settings in Flyline and added options to disable easter eggs.
+- **Settings & config**: Exposed Flycomp settings in Hikou and added options to disable easter eggs.
 - **Bug fixes & stability**: Resolved PATH scan lock contention, zero-width terminal suggestion popup panics, and unterminated quote auto-newline insertion.
 
 ## v1.5.0 (2026-08-03)
@@ -86,7 +86,7 @@ pub(crate) const CHANGELOG: &str = r#"# Changelog
 - **Sub-cell precision scrollbars**: Integrated `tui_scrollbar` for 1/8th-cell smooth vertical scrollbar.
 - **Prompt ruler dividers**: Introduced `PROMPT_RULER` and `PROMPT_RULER_FINAL` to render horizontal separators or blank lines between commands.
 - **Glob preview in suggestions**: Live previews for glob pattern expansions (`*`, `?`) during auto-suggestions.
-- **Clear default keybindings**: Added `--clear-defaults` flag to `flyline key` to easily clear built-in keybindings for custom key setups.
+- **Clear default keybindings**: Added `--clear-defaults` flag to `hikou key` to easily clear built-in keybindings for custom key setups.
 - **Signal & trap execution**: Run pending shell traps and hooks to immediately reflect styling and variable updates.
 - **Fork, don't thread**: Look ma, no threads! Run slow tasks in forks to prevent memory allocator conflicts with host Bash.
 - **Light mode enhancements**: Better cursor fading and defaults.
@@ -107,7 +107,7 @@ pub(crate) const CHANGELOG: &str = r#"# Changelog
 - **Prevent leaked escape codes**: Drain pending terminal reports (such as FocusIn) before releasing raw mode to prevent leaked escape codes.
 
 ## v1.9.0 (2026-09-20)
-- **Inline autosuggestions**: When no history match is found, automatically fall back to tab completions ( configurable via `flyline suggestions --auto-suggest-inline`).
+- **Inline autosuggestions**: When no history match is found, automatically fall back to tab completions ( configurable via `hikou suggestions --auto-suggest-inline`).
 - **Word-by-word suggestion accept**: Accept inline suggestions word-by-word with `Ctrl+Right` (full word) or `Alt+Right` / `Alt+f` (word part or path segment).
 - **Bug fixes for quoted suggestions**: Fixed escaping issues for completions within quotes and path expansions involving environment variables.
 

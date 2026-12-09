@@ -20,7 +20,7 @@ Sleep 1000ms
 Ctrl+C
 Sleep 1000ms
 
-Type "# flyline uses skim-rs' `arinae` typo-resistant algorithm:"
+Type "# hikou uses skim-rs' `arinae` typo-resistant algorithm:"
 Enter
 Sleep 500ms
 Type "grep --"

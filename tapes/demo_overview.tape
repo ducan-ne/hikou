@@ -9,7 +9,7 @@ Require claude
 
 Hide
 Sleep 1000ms
-Type@40ms ` export PATH="/home/john/bin/:$PATH" && flyline suggestions --auto-suggest true && flyline suggestions --num-suggestion-rows 10  && clear`
+Type@40ms ` export PATH="/home/john/bin/:$PATH" && hikou suggestions --auto-suggest true && hikou suggestions --num-suggestion-rows 10  && clear`
 Enter
 Show
 
@@ -18,7 +18,7 @@ Show
 #############################################################################################################
 Hide
 Sleep 1000ms
-Type@40ms ` clear && echo "flyline is a Bash plugin that brings many improvements. For instance, Intellisense style suggestions:" && echo ""`
+Type@40ms ` clear && echo "hikou improves Bash in many ways. For instance, Intellisense style suggestions:" && echo ""`
 Enter
 Sleep 100ms
 Show
@@ -49,8 +49,30 @@ Sleep 800ms
 
 Hide
 Ctrl+C
-Type@40ms ` flyline suggestions --auto-suggest false && clear`
+Type@40ms ` hikou suggestions --auto-suggest false --auto-suggest-inline false && clear`
 Enter
+Show
+
+
+#############################################################################################################
+# AI next-edit prediction (requires network + Cursor auth; see docs/demo_recording.md)
+#############################################################################################################
+
+Hide
+Sleep 100ms
+Ctrl+C
+Type@40ms ` clear && echo "hikou uses AI to predict your next edit:" && echo ""`
+Enter
+Show
+
+Sleep 800ms
+Type@120ms "git chec"
+Sleep 5000ms
+Tab
+Sleep 2000ms
+
+Hide
+Ctrl+C
 Show
 
 
@@ -125,7 +147,7 @@ Sleep 800ms
 Hide
 Sleep 100ms
 Ctrl+C
-Type@40ms ` clear && echo "flyline can interface with your AI agent to help you write commands:" && echo ""`
+Type@40ms ` clear && echo "hikou can interface with your AI agent to help you write commands:" && echo ""`
 Enter
 Show
 
@@ -151,7 +173,7 @@ Enter
 Hide
 Sleep 100ms
 Ctrl+C
-Type@40ms ` clear && echo "flyline's deep Bash integration allows tooltips as you type:" && echo ""`
+Type@40ms ` clear && echo "hikou's deep Bash integration allows tooltips as you type:" && echo ""`
 Enter
 Show
 
@@ -170,9 +192,9 @@ Sleep 2000ms
 
 Hide
 Ctrl+C
-Type@40ms ` flyline editor --auto-close-chars true `
+Type@40ms ` hikou editor --auto-close-chars true `
 Enter
-Type@40ms ` clear && echo "flyline can intelligently close opening quotes and brackets:" && echo ""`
+Type@40ms ` clear && echo "hikou can intelligently close opening quotes and brackets:" && echo ""`
 Enter
 Show
 
@@ -191,7 +213,7 @@ Sleep 800ms
 
 Hide
 Ctrl+C
-Type@40ms ` flyline editor --auto-close-chars false `
+Type@40ms ` hikou editor --auto-close-chars false `
 Enter
 Show
 
@@ -202,7 +224,7 @@ Show
 
 Hide
 Ctrl+C
-Type@40ms ` clear && echo "flyline supports code editor-like text selection" && echo "This has nothing to do with the terminal emulator, it's all inside of Bash!" && echo ""`
+Type@40ms ` clear && echo "hikou supports code editor-like text selection" && echo "This has nothing to do with the terminal emulator, it's all inside of Bash!" && echo ""`
 Enter
 Show
 
@@ -230,7 +252,7 @@ Sleep 800ms
 
 Hide
 Ctrl+C
-Type@40ms ` clear && echo "Check out the rest of this README to learn about flyline's other features! Like dynamic prompts:" && echo ""`
+Type@40ms ` clear && echo "Check out the README for hikou's other features! Like dynamic prompts:" && echo ""`
 Enter
 Show
 

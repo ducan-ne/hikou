@@ -1,6 +1,6 @@
 //! A small clipboard history, used as context for Cursor Tab.
 //!
-//! macOS keeps only the current clipboard, so flyline reads it in the
+//! macOS keeps only the current clipboard, so hikou reads it in the
 //! background (once per prompt, and again before Cursor Tab requests) and keeps
 //! the last [`MAX_ENTRIES`] unique texts in a private file. Texts that a password
 //! manager marks as concealed, and texts that look like secrets, are never
@@ -129,7 +129,7 @@ fn parse_reader_output(out: &str) -> Option<String> {
 fn history_path() -> Option<PathBuf> {
     Some(
         dirs::cache_dir()?
-            .join("flyline")
+            .join("hikou")
             .join("clipboard_history.json"),
     )
 }
@@ -313,7 +313,7 @@ mod tests {
     fn ordinary_texts_are_kept() {
         for text in [
             "git checkout feat/lazy-help-completion",
-            "/Users/me/projects/github/flyline/src/cursor_tab.rs",
+            "/Users/me/projects/github/hikou/src/cursor_tab.rs",
             "https://github.com/cursortab/cursortab.nvim",
             "acfc157",
             "cargo test --lib",

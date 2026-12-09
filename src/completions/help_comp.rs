@@ -1,6 +1,6 @@
 //! Lazy completions from `--help`.
 //!
-//! When a command has no useful compspec, flyline runs `<cmd> [sub...] --help`
+//! When a command has no useful compspec, hikou runs `<cmd> [sub...] --help`
 //! for the subcommand path that is typed, parses the text with flycomp, and
 //! caches the result for each path on disk. Only the paths that are typed are
 //! asked, so a big tool costs one help run for each subcommand that is used.
@@ -83,7 +83,7 @@ impl Program {
         let basename = Path::new(&path).file_name()?.to_string_lossy().into_owned();
         let key = fnv1a(format!("{path}\0{mtime}").as_bytes());
         let cache_dir = dirs::cache_dir()?
-            .join("flyline")
+            .join("hikou")
             .join("help")
             .join(format!("{basename}-{key:016x}"));
         Some((

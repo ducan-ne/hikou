@@ -117,7 +117,7 @@ pub fn init_for_tests_once() {
     });
 }
 
-/// Returns true if `flyline log stream terminal` has been configured.
+/// Returns true if `hikou log stream terminal` has been configured.
 pub fn is_terminal_streaming() -> bool {
     TERMINAL_STREAMING.load(Ordering::Relaxed)
 }
@@ -205,7 +205,7 @@ impl Write for RawModeWriter {
 
 /// Configure log streaming.
 ///
-/// If `dest` is `"terminal"`, future log entries are shown inside the flyline
+/// If `dest` is `"terminal"`, future log entries are shown inside the hikou
 /// TUI (last 20 lines prepended to the content area on every render).
 /// Otherwise `dest` is treated as a file path: existing log entries are
 /// written to the file and all subsequent entries are appended.

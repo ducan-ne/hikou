@@ -715,49 +715,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "flyline"
-version = "1.10.0"
-dependencies = [
- "ansi-to-tui",
- "anyhow",
- "base64",
- "chrono",
- "clap",
- "clap_complete",
- "ctor",
- "dirs",
- "duration-str",
- "easing-function",
- "flybuffer",
- "flycomp",
- "flycontent",
- "itertools 0.15.0",
- "libc",
- "log",
- "lscolors",
- "mimalloc",
- "nix",
- "parking_lot",
- "parse-style",
- "pulldown-cmark",
- "rand 0.10.3",
- "ratatui",
- "rmp-serde",
- "rusty-fork",
- "serde",
- "serde_json",
- "shlex",
- "similar",
- "skim",
- "strum",
- "termina",
- "tui-scrollbar",
- "unicode-segmentation",
- "unicode-width",
- "uuid",
-]
-
-[[package]]
 name = "fnv"
 version = "1.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -871,6 +828,49 @@ name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+
+[[package]]
+name = "hikou"
+version = "1.10.0"
+dependencies = [
+ "ansi-to-tui",
+ "anyhow",
+ "base64",
+ "chrono",
+ "clap",
+ "clap_complete",
+ "ctor",
+ "dirs",
+ "duration-str",
+ "easing-function",
+ "flybuffer",
+ "flycomp",
+ "flycontent",
+ "itertools 0.15.0",
+ "libc",
+ "log",
+ "lscolors",
+ "mimalloc",
+ "nix",
+ "parking_lot",
+ "parse-style",
+ "pulldown-cmark",
+ "rand 0.10.3",
+ "ratatui",
+ "rmp-serde",
+ "rusty-fork",
+ "serde",
+ "serde_json",
+ "shlex",
+ "similar",
+ "skim",
+ "strum",
+ "termina",
+ "tui-scrollbar",
+ "unicode-segmentation",
+ "unicode-width",
+ "uuid",
+]
 
 [[package]]
 name = "iana-time-zone"

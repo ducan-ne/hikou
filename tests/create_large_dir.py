@@ -4,7 +4,7 @@ import shutil
 import random
 import string
 
-DIR_PATH = "/tmp/flyline_large_dir"
+DIR_PATH = "/tmp/hikou_large_dir"
 
 def random_string(min_len=1, max_len=60):
     length = random.randint(min_len, max_len)

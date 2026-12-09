@@ -125,11 +125,18 @@ impl std::fmt::Display for EscapeCodes {
             // We want to enable click_events=1 so that we get a mouse event instead
             // of the terminal sending keystrokes to try and move the cursor.
             EscapeCodes::PromptStart { .. } => {
-                write!(
-                    f,
-                    "\x1b]133;A;click_events=1;redraw=1;aid={}\x1b\\",
-                    shell_pgrp
-                )
+                if matches!(
+                    crate::settings().mouse_mode,
+                    crate::settings::MouseMode::Select | crate::settings::MouseMode::Disabled
+                ) {
+                    write!(f, "\x1b]133;A;redraw=1;aid={}\x1b\\", shell_pgrp)
+                } else {
+                    write!(
+                        f,
+                        "\x1b]133;A;click_events=1;redraw=1;aid={}\x1b\\",
+                        shell_pgrp
+                    )
+                }
             }
             EscapeCodes::PromptEnd { .. } => f.write_str("\x1b]133;B\x1b\\"),
             EscapeCodes::PreExecution { commandline } => match commandline {

@@ -399,15 +399,15 @@ pub fn parse_ai_output(raw: &str) -> anyhow::Result<AiOutputParsed> {
 const EXAMPLE_AGENT_MODE: &str = include_str!("../examples/agent_mode.sh");
 
 /// Extract the command executable name from a `--command '...'` argument in a
-/// `flyline set-agent-mode` command string.  Returns `None` if the pattern is
+/// `hikou set-agent-mode` command string.  Returns `None` if the pattern is
 /// not found or the value is not properly closed with a single quote.  The
 /// parsing is intentionally simple: it looks for the literal substring
 /// `--command '`, finds the closing `'`, and returns the first
 /// whitespace-delimited word from the content between the quotes.
-fn extract_command_name(flyline_cmd: &str) -> Option<String> {
+fn extract_command_name(hikou_cmd: &str) -> Option<String> {
     let marker = "--command '";
-    let start = flyline_cmd.find(marker)?;
-    let after = &flyline_cmd[start + marker.len()..];
+    let start = hikou_cmd.find(marker)?;
+    let after = &hikou_cmd[start + marker.len()..];
     let end = after.find('\'')?;
     let cmd_str = &after[..end];
     cmd_str.split_whitespace().next().map(|s| s.to_string())
@@ -415,8 +415,8 @@ fn extract_command_name(flyline_cmd: &str) -> Option<String> {
 
 /// Parse [`EXAMPLE_AGENT_MODE`] (embedded at compile time from
 /// `examples/agent_mode.sh`) and return a list of
-/// `(command_executable_name, full_flyline_set_agent_mode_command)` pairs —
-/// one entry per `flyline set-agent-mode` block found in the file.
+/// `(command_executable_name, full_hikou_set_agent_mode_command)` pairs —
+/// one entry per `hikou set-agent-mode` block found in the file.
 ///
 /// Each multi-line continuation block (lines ending with ` \`) is joined into
 /// a single command string.  Lines that begin with `#` are skipped.
@@ -426,7 +426,7 @@ pub fn parse_example_agent_commands() -> Vec<(String, String)> {
     let mut i = 0;
     while i < lines.len() {
         let trimmed = lines[i].trim();
-        if trimmed.starts_with("flyline set-agent-mode") {
+        if trimmed.starts_with("hikou set-agent-mode") {
             // Collect continuation lines (ending with ' \').
             let mut block: Vec<&str> = Vec::new();
             loop {
@@ -694,22 +694,22 @@ That should help!"#;
     #[test]
     fn test_extract_command_name() {
         assert_eq!(
-            extract_command_name("flyline set-agent-mode --command 'claude --effort low --prompt'"),
+            extract_command_name("hikou set-agent-mode --command 'claude --effort low --prompt'"),
             Some("claude".to_string())
         );
         assert_eq!(
             extract_command_name(
-                "flyline set-agent-mode --command 'copilot --reasoning-effort low --prompt'"
+                "hikou set-agent-mode --command 'copilot --reasoning-effort low --prompt'"
             ),
             Some("copilot".to_string())
         );
         assert_eq!(
             extract_command_name(
-                "flyline set-agent-mode --system-prompt 'x' --command 'codex -a never'"
+                "hikou set-agent-mode --system-prompt 'x' --command 'codex -a never'"
             ),
             Some("codex".to_string())
         );
-        assert_eq!(extract_command_name("flyline set-agent-mode --help"), None);
+        assert_eq!(extract_command_name("hikou set-agent-mode --help"), None);
     }
 
     #[test]

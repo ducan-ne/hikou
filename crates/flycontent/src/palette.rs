@@ -15,7 +15,7 @@ use strum::{EnumIter, EnumMessage, IntoEnumIterator};
     serde::Deserialize,
 )]
 pub enum ColourTheme {
-    /// Dark-terminal preset (the original flyline palette). This is the default.
+    /// Dark-terminal preset (the original hikou palette). This is the default.
     #[default]
     Dark,
     /// Light-terminal preset.
@@ -152,7 +152,7 @@ fn parse_color_to_ratatui(c: parse_style::Color) -> ratatui::style::Color {
 /// All individually-configurable palette slots.
 ///
 /// The kebab-case name of each variant (e.g. `"recognised-command"`) is used
-/// in the `flyline set-style NAME=STYLE` command-line interface.
+/// in the `hikou set-style NAME=STYLE` command-line interface.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, EnumIter, EnumMessage, strum::Display, strum::EnumString,
 )]
@@ -409,7 +409,7 @@ impl Palette {
 
     // ── Presets ──────────────────────────────────────────────────────
 
-    /// Dark-terminal defaults (the original flyline palette).
+    /// Dark-terminal defaults (the original hikou palette).
     pub fn dark() -> Self {
         Palette {
             recognised_command: Style::default().fg(Color::Green),
@@ -577,10 +577,10 @@ impl Default for Palette {
     }
 }
 
-/// Tab-completion for the `NAME=STYLE` arguments of `flyline set-style`.
+/// Tab-completion for the `NAME=STYLE` arguments of `hikou set-style`.
 ///
 /// Yields each [`PaletteStyleKind`] name (in kebab-case) with `=` appended and
-/// `NO_SUFFIX` so that flyline's completion engine suppresses the trailing
+/// `NO_SUFFIX` so that hikou's completion engine suppresses the trailing
 /// space, allowing the user to type the style value immediately after the `=`.
 ///
 /// When the current token already contains `=` the user is typing the style

@@ -1,5 +1,5 @@
 /*
- * Bash lexer tests for flyline.
+ * Bash lexer tests for hikou.
  *
  * Originally derived from flash (https://github.com/raphamorim/flash).
  * Copyright (c) 2025 Raphael Amorim

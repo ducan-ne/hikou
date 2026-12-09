@@ -1,84 +1,75 @@
-# Installing & Upgrading `flyline`
-
+# Installing and upgrading hikou
 
 ## Installation
 
-To install `flyline` for the first time, run the following command in your terminal:
+Install the latest release with:
 
 ```bash
-source <(curl -sSfL https://github.com/HalFrgrd/flyline/releases/latest/download/install.sh)
+curl -fsSL https://raw.githubusercontent.com/ducan-ne/hikou/master/install.sh | bash
 ```
 
-### Arch Linux
-
-Arch users can install the [AUR package](https://aur.archlinux.org/packages/flyline):
+To activate hikou immediately in the current interactive Bash session:
 
 ```bash
-paru -S flyline
+source <(curl -fsSL https://raw.githubusercontent.com/ducan-ne/hikou/master/install.sh)
 ```
 
-### What the installer does:
-1. **Platform Detection**: Automatically detects your Operating System (Linux, macOS, FreeBSD), Architecture (x86_64, aarch64, armv7, i686, riscv64gc, powerpc64le), and libc variant (glibc, musl).
-2. **Download**: Fetches the matching release tarball (`.tar.gz`) and checksum file directly from the GitHub releases page (latest version or `FLYLINE_INSTALL_VERSION`).
-3. **Extraction**: Unpacks the compiled library into `~/.local/lib/` (or your custom `FLYLINE_INSTALL_DIR`).
-4. **Symlink Management**: Creates a versioned file (e.g., `libflyline.so.1.2.1`) and updates the `libflyline.so` symlink to point to it.
-5. **Shell Configuration**: Appends or updates the dynamic builtin load command in your `~/.bashrc`:
+On macOS, install a modern Bash first:
+
+```bash
+brew install bash
+```
+
+## What the installer does
+
+1. Detects your operating system, architecture, and libc variant.
+2. Downloads the matching release archive and checksum from GitHub Releases.
+3. Verifies the checksum before extracting anything.
+4. Installs `libhikou` user-locally, normally under `~/.local/lib`.
+5. Detects Flyline configuration in `~/.bashrc` and migrates it to hikou unless `HIKOU_MIGRATE_FLYLINE=0` is set.
+6. Copies `~/.local/share/flyline` to `~/.local/share/hikou` when possible, leaving the original data in place.
+7. Backs up `~/.bashrc` before modifying it.
+8. Adds or updates a managed loader block when the Bash configuration does not already load hikou:
+
    ```bash
-   enable flyline 2>/dev/null || enable -f ~/.local/lib/libflyline.so flyline
+   # >>> hikou >>>
+   # Managed by hikou. Edit ~/.bashrc outside this block, or remove the block to disable hikou.
+   if [[ $- == *i* ]] && [[ -z "${HIKOU_DISABLE:-}" ]]; then
+       enable hikou 2>/dev/null || enable -f '/path/to/libhikou.so' hikou
+   fi
+   # <<< hikou <<<
    ```
-   *(Note: If `flyline` is already loaded in the shell, detected via the `FLYLINE_VERSION` environment variable, the installer automatically **skips** modifying your `~/.bashrc`, assuming your existing setup is already configured).*
 
+If an existing Flyline configuration already loads hikou after migration, the installer leaves that loader in place rather than adding a duplicate.
 
 ## Upgrading
 
-Upgrading `flyline` to the latest version uses the exact same script. You simply re-run the `curl` command:
+Re-run the same install command. Existing shell sessions continue to use the version already loaded in memory, so open a new shell to use the upgrade.
+
+To reload manually in the current shell:
 
 ```bash
-source <(curl -sSfL https://github.com/HalFrgrd/flyline/releases/latest/download/install.sh)
+enable -d hikou
+enable -f "$HIKOU_LOAD_DIR/libhikou.so" hikou
 ```
 
-### Upgrade Notification
-When `flyline` is already loaded in your shell, the environment variable `FLYLINE_VERSION` will be detected by the installer, which will print a summary of the version change:
-```text
-==> Upgrade from v1.2.0 -> v1.2.1, run `flyline changelog` to see what's changed.
-```
+On macOS the library suffix is `.dylib` rather than `.so`.
 
-If the resolved installation directory (`INSTALL_DIR`) differs from the active running load directory (`FLYLINE_LOAD_DIR`), the installer will print a warning:
-```text
-warning: The upgrade installation directory (~/new-path) is different from the currently running load directory (~/old-path).
-warning: Please make sure to update your ~/.bashrc or other startup scripts to point to the new libflyline.
-```
+## Configuration variables
 
-### Applying the Upgrade
-Because Bash caches loaded dynamic libraries in memory, existing shell sessions will continue to run the older in-memory version. 
+| Environment variable | Description | Default |
+|---|---|---|
+| `HIKOU_INSTALL_DIR` | Directory where the shared library is installed. | existing Flyline/Hikou load directory, otherwise `~/.local/lib` |
+| `HIKOU_INSTALL_VERSION` | Install a specific release tag instead of the latest release. | latest release |
+| `HIKOU_MIGRATE_FLYLINE` | Set to `0` to disable Flyline migration. | `1` |
+| `HIKOU_DISABLE` | Set in the shell environment to skip loading hikou from the managed block. | unset |
 
-To activate the upgrade, simply open a new shell. 
+Legacy `FLYLINE_LOAD_DIR` is also respected when migrating an active Flyline installation.
 
-If you want to apply the upgraded binary to your current active shell session without restarting, you can reload it manually:
+## Custom installation example
 
 ```bash
-enable -d flyline
-enable -f $FLYLINE_LOAD_DIR/libflyline.so flyline
-```
-
-*(Note: `FLYLINE_LOAD_DIR` is automatically exported by `flyline` at shell startup, pointing to the directory from which the library was loaded).*
-
-
-## Configuration Variables
-
-You can customize the installation behavior by setting environment variables before running the installation script:
-
-| Environment Variable | Description | Default |
-|----------------------|-------------|---------|
-| `FLYLINE_INSTALL_DIR` | The destination directory where the shared library is installed. | `~/.local/lib` (or `FLYLINE_LOAD_DIR` if set) |
-| `FLYLINE_LOAD_DIR` | Exported by an active `flyline` session. Used by the installer as the default upgrade directory. | *(none)* |
-| `FLYLINE_INSTALL_VERSION` | Force the installer to download a specific version tag instead of the latest release. | *(latest release)* |
-
-### Example Custom Installation
-To install version `v1.2.0` in a custom directory (`~/apps/lib`):
-
-```bash
-export FLYLINE_INSTALL_DIR="~/apps/lib"
-export FLYLINE_INSTALL_VERSION="v1.2.0"
-source <(curl -sSfL https://github.com/HalFrgrd/flyline/releases/latest/download/install.sh)
+export HIKOU_INSTALL_DIR="$HOME/apps/lib"
+export HIKOU_INSTALL_VERSION="v1.10.0"
+curl -fsSL https://raw.githubusercontent.com/ducan-ne/hikou/master/install.sh | bash
 ```

@@ -325,6 +325,8 @@ impl KeyEventAction {
             }
             KeyEventAction::InlineSuggestionDismiss => {
                 app.dismissed_inline_suggestion_buffer = Some(app.buffer.buffer().to_string());
+                app.cursor_tab
+                    .reject(&mut app.long_lived.cursor_tab_feedback);
                 app.inline_history_suggestion = None;
                 app.edit_prediction = None;
             }
@@ -600,7 +602,7 @@ impl KeyEventAction {
                 {
                     let setup_cmd = suggested_setup_command
                         .clone()
-                        .unwrap_or_else(|| "flyline set-agent-mode --help".to_string());
+                        .unwrap_or_else(|| "hikou set-agent-mode --help".to_string());
                     app.content_mode = ContentMode::Normal;
                     let prev_buffer = app.buffer.buffer().to_string();
                     if !prev_buffer.trim().is_empty() {
@@ -663,7 +665,7 @@ impl KeyEventAction {
                 app.try_submit_current_buffer();
             }
             KeyEventAction::RunFuzzyHistorySearch => {
-                if crate::settings().history_backend == crate::settings::HistoryBackend::Flyline {
+                if crate::settings().history_backend == crate::settings::HistoryBackend::Hikou {
                     app.long_lived.history_manager.refresh_jsonl_backend();
                 }
                 app.long_lived
@@ -1210,7 +1212,7 @@ impl TryFrom<&str> for KeyEventMatch {
     }
 }
 
-/// A key code remapping or modifier remapping registered with `flyline key remap`.
+/// A key code remapping or modifier remapping registered with `hikou key remap`.
 ///
 /// Keys can only be remapped to keys, and modifiers can only be remapped to
 /// modifiers.  When a key event arrives it is first transformed by
@@ -1925,7 +1927,7 @@ mod expand_variations_tests {
 }
 
 /// Tab-completion for the `<context_expr>=<action>` argument of
-/// `flyline key bind`.
+/// `hikou key bind`.
 ///
 /// If the input contains `=`, completes the action name to the right of the
 /// last `=`; otherwise, completes the (possibly partial) `+`-separated
@@ -2512,11 +2514,6 @@ pub static DEFAULT_BINDINGS: LazyLock<Vec<Binding>> = LazyLock::new(|| {
         ),
         Binding::new(
             &[KC::Tab.into()],
-            ContextVar::TabCompletionOneResult.into(),
-            &[KeyEventAction::TabCompletionAcceptEntry],
-        ),
-        Binding::new(
-            &[KC::Tab.into()],
             ContextVar::TabCompletionAvailable.into(),
             &[KeyEventAction::TabCompletionNextSuggestion],
         ),
@@ -2525,6 +2522,18 @@ pub static DEFAULT_BINDINGS: LazyLock<Vec<Binding>> = LazyLock::new(|| {
             &[KC::Tab.into()],
             ContextVar::EditPredictionAvailable.into(),
             &[KeyEventAction::EditPredictionAccept],
+        ),
+        Binding::new(
+            &[KC::Tab.into()],
+            ContextVar::InlineSuggestionAvailable + ContextVar::CursorAtEnd,
+            &[KeyEventAction::InlineSuggestionAccept],
+        ),
+        // Accepting the single background completion result yields to the
+        // inline suggestion above: the ghost text the user sees wins Tab.
+        Binding::new(
+            &[KC::Tab.into()],
+            ContextVar::TabCompletionOneResult.into(),
+            &[KeyEventAction::TabCompletionAcceptEntry],
         ),
         Binding::new(
             &[KC::Tab.into()],
@@ -4208,6 +4217,31 @@ mod tests {
 
         CLEAR_DEFAULTS.store(false, Ordering::Relaxed);
         assert!(!get_default_bindings().is_empty());
+    }
+
+    #[test]
+    fn test_tab_accepts_inline_suggestion_at_end_by_default() {
+        CLEAR_DEFAULTS.store(false, Ordering::Relaxed);
+        let bindings = get_default_bindings();
+        let inline_pos = bindings
+            .iter()
+            .position(|binding| {
+                binding.display()
+                    == "Tab inlineSuggestionAvailable+cursorAtEnd=inlineSuggestionAccept"
+            })
+            .expect("default Tab inline-suggestion binding is missing");
+        let background_pos = bindings
+            .iter()
+            .position(|binding| {
+                binding.display() == "Tab tabCompletionBackgroundActive=tabCompletionPromote"
+            })
+            .expect("default Tab background-completion binding is missing");
+        let completion_pos = bindings
+            .iter()
+            .position(|binding| binding.display() == "Tab always=runTabCompletion")
+            .expect("default Tab completion binding is missing");
+        assert!(inline_pos < background_pos);
+        assert!(background_pos < completion_pos);
     }
 
     #[test]

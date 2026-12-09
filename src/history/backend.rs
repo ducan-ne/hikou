@@ -40,7 +40,7 @@ pub enum HistoryJsonlEvent {
 pub fn default_jsonl_path() -> PathBuf {
     dirs::data_local_dir()
         .unwrap_or_else(|| PathBuf::from("~/.local/share"))
-        .join("flyline")
+        .join("hikou")
         .join("history.jsonl")
 }
 
@@ -206,13 +206,13 @@ pub(super) struct JsonlFetchResult {
     pub(super) last_read_offset: Option<LastJsonlReadOffset>,
 }
 
-pub(super) fn fetch_flyline_jsonl_history_from_offset(
+pub(super) fn fetch_hikou_jsonl_history_from_offset(
     path: &Path,
     last_offset: Option<&LastJsonlReadOffset>,
 ) -> anyhow::Result<JsonlFetchResult> {
     if is_file_empty_or_missing(path) {
         log::warn!(
-            "Flyline JSONL history file {:?} is empty or missing; returning empty result",
+            "Hikou JSONL history file {:?} is empty or missing; returning empty result",
             path
         );
         return Ok(JsonlFetchResult::default());
@@ -252,7 +252,7 @@ pub(super) fn fetch_flyline_jsonl_history_from_offset(
 
     if needs_recovery {
         log::warn!(
-            "Flyline JSONL offset {} is invalid or file tampered; attempting recovery via last_seen_event_id {:?}",
+            "Hikou JSONL offset {} is invalid or file tampered; attempting recovery via last_seen_event_id {:?}",
             start_offset,
             last_seen_event_id
         );
@@ -275,14 +275,14 @@ pub(super) fn fetch_flyline_jsonl_history_from_offset(
         }
         if recovered {
             log::info!(
-                "Flyline JSONL recovery successful: found last_seen_event_id {:?} at start_pos {} (end offset {})",
+                "Hikou JSONL recovery successful: found last_seen_event_id {:?} at start_pos {} (end offset {})",
                 last_seen_event_id,
                 target_start_pos,
                 actual_offset
             );
         } else {
             log::warn!(
-                "Flyline JSONL recovery: could not find last_seen_event_id {:?}; resetting offset to 0",
+                "Hikou JSONL recovery: could not find last_seen_event_id {:?}; resetting offset to 0",
                 last_seen_event_id
             );
         }
@@ -327,7 +327,7 @@ pub(super) fn fetch_flyline_jsonl_history_from_offset(
 
     if unparseable_count > 0 {
         log::warn!(
-            "Failed to parse {} lines from Flyline JSONL history file {:?}",
+            "Failed to parse {} lines from Hikou JSONL history file {:?}",
             unparseable_count,
             path
         );
@@ -342,7 +342,7 @@ pub(super) fn fetch_flyline_jsonl_history_from_offset(
     };
 
     log::info!(
-        "Fetched {} events from Flyline JSONL history starting at offset {:?}",
+        "Fetched {} events from Hikou JSONL history starting at offset {:?}",
         events.len(),
         result_last_offset,
     );
@@ -428,7 +428,7 @@ pub fn fetch_jsonl_new_entries_from_offset(
     path: &Path,
     last_offset: Option<&LastJsonlReadOffset>,
 ) -> anyhow::Result<JsonlNewEntriesResult> {
-    let fetch_res = fetch_flyline_jsonl_history_from_offset(path, last_offset)?;
+    let fetch_res = fetch_hikou_jsonl_history_from_offset(path, last_offset)?;
     let (new_entries, unmatched_end_events) = organize_jsonl_events(fetch_res.events);
     Ok(JsonlNewEntriesResult {
         new_entries,
@@ -497,10 +497,8 @@ mod tests {
 
     #[test]
     fn test_history_jsonl_tampering_recovery() {
-        let temp_file = std::env::temp_dir().join(format!(
-            "flyline_test_tamper_{}.jsonl",
-            uuid::Uuid::now_v7()
-        ));
+        let temp_file =
+            std::env::temp_dir().join(format!("hikou_test_tamper_{}.jsonl", uuid::Uuid::now_v7()));
         let _ = std::fs::remove_file(&temp_file);
 
         let event1 = HistoryJsonlEvent::Start {
@@ -531,7 +529,7 @@ mod tests {
         append_jsonl_history_event(&event1, &temp_file).unwrap();
         append_jsonl_history_event(&event2, &temp_file).unwrap();
 
-        let res1 = fetch_flyline_jsonl_history_from_offset(&temp_file, None).unwrap();
+        let res1 = fetch_hikou_jsonl_history_from_offset(&temp_file, None).unwrap();
         assert_eq!(res1.events.len(), 2);
         assert_eq!(
             res1.last_read_offset.as_ref().map(|o| o.event_id.as_str()),
@@ -549,7 +547,7 @@ mod tests {
             byte_offset: 999999,
             event_id: "event-2".to_string(),
         };
-        let res2 = fetch_flyline_jsonl_history_from_offset(&temp_file, Some(&bad_offset)).unwrap();
+        let res2 = fetch_hikou_jsonl_history_from_offset(&temp_file, Some(&bad_offset)).unwrap();
         assert_eq!(res2.events.len(), 1);
         assert_eq!(res2.events[0].id(), "event-3");
         assert_eq!(
@@ -562,10 +560,8 @@ mod tests {
 
     #[test]
     fn test_history_jsonl_middle_deletion_recovery() {
-        let temp_file = std::env::temp_dir().join(format!(
-            "flyline_test_del_rec_{}.jsonl",
-            uuid::Uuid::now_v7()
-        ));
+        let temp_file =
+            std::env::temp_dir().join(format!("hikou_test_del_rec_{}.jsonl", uuid::Uuid::now_v7()));
         let _ = std::fs::remove_file(&temp_file);
 
         let event1 = HistoryJsonlEvent::Start {
@@ -596,7 +592,7 @@ mod tests {
         append_jsonl_history_event(&event1, &temp_file).unwrap();
         append_jsonl_history_event(&event2, &temp_file).unwrap();
 
-        let res1 = fetch_flyline_jsonl_history_from_offset(&temp_file, None).unwrap();
+        let res1 = fetch_hikou_jsonl_history_from_offset(&temp_file, None).unwrap();
         assert_eq!(res1.events.len(), 2);
         assert_eq!(
             res1.last_read_offset.as_ref().map(|o| o.event_id.as_str()),
@@ -610,7 +606,7 @@ mod tests {
         append_jsonl_history_event(&event3, &temp_file).unwrap();
 
         // Calling fetch with last_offset (which pointed to event2 before event1 was deleted)
-        let res2 = fetch_flyline_jsonl_history_from_offset(&temp_file, Some(&last_offset)).unwrap();
+        let res2 = fetch_hikou_jsonl_history_from_offset(&temp_file, Some(&last_offset)).unwrap();
         // Since offset shifted, verification detects event_id mismatch and recovers, reading event3!
         assert_eq!(res2.events.len(), 1);
         assert_eq!(res2.events[0].id(), "event-3");
@@ -671,7 +667,7 @@ mod tests {
     #[test]
     fn test_fetch_jsonl_new_entries_from_offset_incremental() {
         let temp_file = std::env::temp_dir().join(format!(
-            "flyline_test_fetch_entries_{}.jsonl",
+            "hikou_test_fetch_entries_{}.jsonl",
             uuid::Uuid::now_v7()
         ));
         let _ = std::fs::remove_file(&temp_file);
@@ -712,7 +708,7 @@ mod tests {
     fn test_fetch_jsonl_unparseable_lines_counted() {
         use std::io::Write;
         let temp_file = std::env::temp_dir().join(format!(
-            "flyline_test_unparseable_{}.jsonl",
+            "hikou_test_unparseable_{}.jsonl",
             uuid::Uuid::now_v7()
         ));
         let _ = std::fs::remove_file(&temp_file);

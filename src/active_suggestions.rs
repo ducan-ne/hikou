@@ -1503,7 +1503,7 @@ impl UnprocessedSuggestion {
         } else if comp_result_flags.some_dont_end_in_equal_sign && sug.ends_with('=') {
             // Bash completion specs are run many times normally.
             // So when bash completion spec returns just one value like `--long-opt=`,
-            // it sets nospace=true. But since in flyline, we might only run the completion spec once,
+            // it sets nospace=true. But since in hikou, we might only run the completion spec once,
             // and get multiple values like `--long-opt=` and `--lolly` (without =), we can't fully rely
             // on nospace=true to decide whether to add a space after `--long-opt=`.
             None
@@ -1675,7 +1675,7 @@ const CHUNK_PROCESSING_TIMEOUT: std::time::Duration = std::time::Duration::from_
 /// helpers before they are handed off to [`ActiveSuggestions`].
 ///
 /// Suggestions are kept in two collections so that already-processed items
-/// (env vars, tilde expansion, flyline's own clap completions, ...) are never
+/// (env vars, tilde expansion, hikou's own clap completions, ...) are never
 /// re-wrapped, while raw bash completions stay queued in `unprocessed` and
 /// are converted lazily.  `auto_accept_if_solo` controls whether
 /// [`ActiveSuggestions::try_accept`] will silently accept the candidate when

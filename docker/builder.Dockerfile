@@ -36,7 +36,7 @@ RUN cargo chef prepare --recipe-path recipe.json
 
 
 # Stage 3: Run final Build
-FROM chef AS flyline-builder
+FROM chef AS hikou-builder
 ARG CARGO_FEATURES
 COPY --from=planner /app/recipe.json recipe.json
 RUN cargo chef cook --release ${CARGO_FEATURES:+--features $CARGO_FEATURES} --recipe-path recipe.json
@@ -47,12 +47,12 @@ COPY examples ./examples
 COPY tests ./tests
 RUN cargo build --release ${CARGO_FEATURES:+--features $CARGO_FEATURES}
 
-FROM flyline-builder AS flyline-lib-tests
+FROM hikou-builder AS hikou-lib-tests
 ARG CARGO_FEATURES
 RUN cargo test --release ${CARGO_FEATURES:+--features $CARGO_FEATURES} --lib
 
 
 # Build image with output. This won't have anything in the file system apart from the built library
 # this makes it convenient to copy the built library without creating a container
-FROM scratch AS flyline-built-artifact
-COPY --from=flyline-builder /app/target/release/libflyline.so /libflyline.so
+FROM scratch AS hikou-built-artifact
+COPY --from=hikou-builder /app/target/release/libhikou.so /libhikou.so

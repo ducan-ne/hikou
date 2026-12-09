@@ -4,7 +4,7 @@ body:
     attributes:
       value: |
         > [!IMPORTANT]
-        > Please make sure you are on the latest version of flyline!
+        > Please make sure you are on the latest version of hikou!
   - type: textarea
     id: question
     attributes:
@@ -20,9 +20,9 @@ body:
       description: |
         Copy version and env info by running this command in your terminal and pasting it below:
         ```bash
-        flyline version --copy
+        hikou version --copy
         ```
-      placeholder: Paste the output of 'flyline version --copy' here...
+      placeholder: Paste the output of 'hikou version --copy' here...
       render: text
     validations:
       required: false
