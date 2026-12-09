@@ -170,6 +170,12 @@ pub enum KeyEventAction {
         message = "Move one word part to the left, stopping at punctuation or path segment boundaries"
     )]
     MoveLeftOneWordPart,
+    #[strum(
+        message = "Move one word part to the left, treating all ASCII punctuation as boundaries"
+    )]
+    MoveLeftOneWordPartStrict,
+    #[strum(message = "Move one word part to the left, landing on the far side of the word")]
+    MoveLeftOneWordPartFarSide,
     #[strum(message = "Move cursor left")]
     MoveLeft,
     #[strum(message = "Move cursor to end of line")]
@@ -180,6 +186,12 @@ pub enum KeyEventAction {
         message = "Move one word part to the right, stopping at punctuation or path segment boundaries"
     )]
     MoveRightOneWordPart,
+    #[strum(
+        message = "Move one word part to the right, treating all ASCII punctuation as boundaries"
+    )]
+    MoveRightOneWordPartStrict,
+    #[strum(message = "Move one word part to the right, landing on the far side of the word")]
+    MoveRightOneWordPartFarSide,
     #[strum(message = "Move cursor right")]
     MoveRight,
     #[strum(message = "Move cursor up one line")]
@@ -212,10 +224,30 @@ pub enum KeyEventAction {
     MoveLeftOneWordExtendSelection,
     #[strum(message = "Move one word right (whitespace delimiter), extending the text selection")]
     MoveRightOneWordExtendSelection,
-    #[strum(message = "Move one word part left, extending the text selection")]
+    #[strum(
+        message = "Move one word part left, stopping at punctuation or path segment boundaries, extending the text selection"
+    )]
     MoveLeftOneWordPartExtendSelection,
-    #[strum(message = "Move one word part right, extending the text selection")]
+    #[strum(
+        message = "Move one word part right, stopping at punctuation or path segment boundaries, extending the text selection"
+    )]
     MoveRightOneWordPartExtendSelection,
+    #[strum(
+        message = "Move one word part left, treating all ASCII punctuation as boundaries, extending the text selection"
+    )]
+    MoveLeftOneWordPartStrictExtendSelection,
+    #[strum(
+        message = "Move one word part right, treating all ASCII punctuation as boundaries, extending the text selection"
+    )]
+    MoveRightOneWordPartStrictExtendSelection,
+    #[strum(
+        message = "Move one word part left, landing on the far side of the word, extending the text selection"
+    )]
+    MoveLeftOneWordPartFarSideExtendSelection,
+    #[strum(
+        message = "Move one word part right, landing on the far side of the word, extending the text selection"
+    )]
+    MoveRightOneWordPartFarSideExtendSelection,
     #[strum(message = "Copy the current text selection to the system clipboard via OSC 52")]
     CopyTarget,
     #[strum(
@@ -754,6 +786,14 @@ impl KeyEventAction {
                 app.buffer.clear_selection();
                 app.buffer.move_one_word_left_fine_grained();
             }
+            KeyEventAction::MoveLeftOneWordPartStrict => {
+                app.buffer.clear_selection();
+                app.buffer.move_one_word_left_strict();
+            }
+            KeyEventAction::MoveLeftOneWordPartFarSide => {
+                app.buffer.clear_selection();
+                app.buffer.move_one_word_left(WordDelim::FineGrained);
+            }
             KeyEventAction::MoveLeft => {
                 app.buffer.move_left();
             }
@@ -768,6 +808,14 @@ impl KeyEventAction {
             KeyEventAction::MoveRightOneWordPart => {
                 app.buffer.clear_selection();
                 app.buffer.move_one_word_right_fine_grained();
+            }
+            KeyEventAction::MoveRightOneWordPartStrict => {
+                app.buffer.clear_selection();
+                app.buffer.move_one_word_right_strict();
+            }
+            KeyEventAction::MoveRightOneWordPartFarSide => {
+                app.buffer.clear_selection();
+                app.buffer.move_one_word_right(WordDelim::FineGrained);
             }
             KeyEventAction::MoveRight => {
                 app.buffer.move_right();
@@ -873,6 +921,22 @@ impl KeyEventAction {
             KeyEventAction::MoveRightOneWordPartExtendSelection => {
                 app.buffer.start_selection_if_none();
                 app.buffer.move_one_word_right_fine_grained();
+            }
+            KeyEventAction::MoveLeftOneWordPartStrictExtendSelection => {
+                app.buffer.start_selection_if_none();
+                app.buffer.move_one_word_left_strict();
+            }
+            KeyEventAction::MoveRightOneWordPartStrictExtendSelection => {
+                app.buffer.start_selection_if_none();
+                app.buffer.move_one_word_right_strict();
+            }
+            KeyEventAction::MoveLeftOneWordPartFarSideExtendSelection => {
+                app.buffer.start_selection_if_none();
+                app.buffer.move_one_word_left(WordDelim::FineGrained);
+            }
+            KeyEventAction::MoveRightOneWordPartFarSideExtendSelection => {
+                app.buffer.start_selection_if_none();
+                app.buffer.move_one_word_right(WordDelim::FineGrained);
             }
             KeyEventAction::CopyTarget => {
                 let text_to_copy = if app.right_click_popup_pos.is_some() {
@@ -2336,12 +2400,12 @@ pub static DEFAULT_BINDINGS: LazyLock<Vec<Binding>> = LazyLock::new(|| {
         ),
         Binding::new(
             &[KC::Left.into()],
-            ContextVar::TabCompletionMultiColAvailable.into(),
+            ContextVar::TabCompletionMultiColAvailable + !ContextVar::TextSelected,
             &[KeyEventAction::TabCompletionMoveLeft],
         ),
         Binding::new(
             &[KC::Right.into()],
-            ContextVar::TabCompletionMultiColAvailable.into(),
+            ContextVar::TabCompletionMultiColAvailable + !ContextVar::TextSelected,
             &[KeyEventAction::TabCompletionMoveRight],
         ),
         Binding::new(
@@ -2387,6 +2451,7 @@ pub static DEFAULT_BINDINGS: LazyLock<Vec<Binding>> = LazyLock::new(|| {
         Binding::new(
             &expand_variations![
                 M::CONTROL + KC::Char('r').into(),
+                M::SUPER + KC::Char('r').into(),
                 M::ALT + KC::Char('r').into(),
             ],
             ContextVar::FuzzyHistorySearch.into(),
@@ -2687,7 +2752,10 @@ pub static DEFAULT_BINDINGS: LazyLock<Vec<Binding>> = LazyLock::new(|| {
             &[KeyEventAction::CommentLineSubmit],
         ),
         Binding::new(
-            &[M::CONTROL + KC::Char('r').into()],
+            &[
+                M::CONTROL + KC::Char('r').into(),
+                M::SUPER + KC::Char('r').into(),
+            ],
             ContextVar::Always.into(),
             &[KeyEventAction::RunFuzzyHistorySearch],
         ),
@@ -2697,7 +2765,10 @@ pub static DEFAULT_BINDINGS: LazyLock<Vec<Binding>> = LazyLock::new(|| {
             &[KeyEventAction::RunFuzzyCancelledHistorySearch],
         ),
         Binding::new(
-            &[M::CONTROL + KC::Char('l').into()],
+            &[
+                M::CONTROL + KC::Char('l').into(),
+                M::SUPER + KC::Char('l').into(),
+            ],
             ContextVar::Always.into(),
             &[KeyEventAction::ClearScreen],
         ),
@@ -2844,7 +2915,7 @@ pub static DEFAULT_BINDINGS: LazyLock<Vec<Binding>> = LazyLock::new(|| {
         ),
         Binding::new(
             &[KC::Left.into()],
-            ContextVar::CursorAtStart + !ContextVar::PromptDirSelection,
+            ContextVar::CursorAtStart + !ContextVar::PromptDirSelection + !ContextVar::TextSelected,
             &[KeyEventAction::StartPromptDirSelect],
         ),
         // PromptCwdEdit Left must appear before the Normal Left binding.
@@ -2867,6 +2938,7 @@ pub static DEFAULT_BINDINGS: LazyLock<Vec<Binding>> = LazyLock::new(|| {
             &expand_variations![KC::Right.into(), KC::End.into()],
             ContextVar::InlineSuggestionAvailable
                 + ContextVar::CursorAtEnd
+                + !ContextVar::TextSelected
                 + !ContextVar::TabCompletionMultiColAvailable,
             &[KeyEventAction::InlineSuggestionAccept],
         ),
@@ -2899,6 +2971,7 @@ pub static DEFAULT_BINDINGS: LazyLock<Vec<Binding>> = LazyLock::new(|| {
             &[M::CONTROL + KC::Right.into()],
             ContextVar::InlineSuggestionAvailable
                 + ContextVar::CursorAtEnd
+                + !ContextVar::TextSelected
                 + !ContextVar::TabCompletionMultiColAvailable,
             &[KeyEventAction::InlineSuggestionAcceptOneWord],
         ),
@@ -2906,6 +2979,7 @@ pub static DEFAULT_BINDINGS: LazyLock<Vec<Binding>> = LazyLock::new(|| {
             &expand_variations![M::ALT + KC::Right.into()],
             ContextVar::InlineSuggestionAvailable
                 + ContextVar::CursorAtEnd
+                + !ContextVar::TextSelected
                 + !ContextVar::TabCompletionMultiColAvailable,
             &[KeyEventAction::InlineSuggestionAcceptOneWordPart],
         ),
@@ -4612,6 +4686,31 @@ mod tests {
 
         let res_al = remap_key_completer(OsStr::new("al"));
         assert!(res_al.iter().any(|c| c.get_value() == "Alt"));
+    }
+
+    #[test]
+    fn test_right_with_text_selected_at_end_falls_through_to_move_right() {
+        let mut values = vec![false; ContextVar::VARIANTS.len()];
+        for (idx, var) in ContextVar::VARIANTS.iter().enumerate() {
+            values[idx] = matches!(
+                var,
+                ContextVar::Always
+                    | ContextVar::InlineSuggestionAvailable
+                    | ContextVar::CursorAtEnd
+                    | ContextVar::TextSelected
+                    | ContextVar::TabCompletionMultiColAvailable
+            );
+        }
+        let ctx = ContextValues {
+            values,
+            _marker: std::marker::PhantomData,
+        };
+        let right_key = KeyEvent::new(KeyCode::Right, KeyModifiers::empty());
+        let matched = DEFAULT_BINDINGS
+            .iter()
+            .find(|b| b.context.evaluate(&ctx) && b.matches(right_key))
+            .expect("Expected a binding for Right");
+        assert_eq!(matched.actions, vec![KeyEventAction::MoveRight]);
     }
 }
 

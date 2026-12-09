@@ -39,7 +39,7 @@ multiple_crate_versions = { level = "allow", priority = 1 }
 
 [package]
 name = "hikou"
-version = "1.10.0"
+version = "1.11.0"
 edition = "2024"
 
 [lints]

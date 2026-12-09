@@ -416,6 +416,8 @@ pub(crate) struct App<'a> {
     pub(super) prompt_manager: PromptManager,
     pub(super) buffer_before_history_navigation: Option<String>,
     pub(super) inline_history_suggestion: Option<(Option<HistoryEntry>, String)>,
+    /// Canonical shell cwd at startup, used to prefer same-directory inline history suggestions.
+    pub(super) cwd: Option<String>,
     /// Buffer contents at the time the user last dismissed the inline suggestion.
     /// While the buffer equals this value the suggestion is suppressed.
     pub(super) dismissed_inline_suggestion_buffer: Option<String>,
@@ -589,6 +591,7 @@ impl<'a> App<'a> {
             ),
             buffer_before_history_navigation: None,
             inline_history_suggestion: None,
+            cwd: HistoryManager::current_canonical_cwd(),
             dismissed_inline_suggestion_buffer: None,
             cursor_tab: CursorTab::default(),
             edit_prediction: None,
@@ -945,6 +948,8 @@ impl<'a> App<'a> {
                 let content =
                     self.create_content(frame_area.width, frame_area.y, last_terminal_size.height);
 
+                self.terminal.backend_mut().begin_synchronized_update();
+
                 let was_screen_cleared = self.needs_screen_cleared;
                 if self.needs_screen_cleared {
                     self.needs_screen_cleared = false;
@@ -982,27 +987,29 @@ impl<'a> App<'a> {
                     self.needs_full_redraw = false;
                 }
 
-                let set_mode =
-                    |code| Csi::Mode(DecMode::SetDecPrivateMode(DecPrivateMode::Code(code)));
-                let reset_mode =
-                    |code| Csi::Mode(DecMode::ResetDecPrivateMode(DecPrivateMode::Code(code)));
-
-                let current_viewport_top = self.terminal.viewport_top();
                 let mut drawn_content: Option<DrawnContent> = None;
-
-                let _ =
-                    crate::flush_stdout!("{}", set_mode(DecPrivateModeCode::SynchronizedOutput));
 
                 let draw_result = {
                     let _timer = crate::perf::PerfTimer::start("draw");
-                    self.terminal.draw(|f| {
-                        drawn_content = Some(Self::ui(
-                            f,
-                            content,
-                            needs_full_redraw,
-                            show_terminal_cursor,
-                            current_viewport_top,
-                        ));
+                    let prefix_result = if matches!(
+                        self.mode,
+                        AppRunningState::Exiting(ExitState::WithCommand(_))
+                    ) {
+                        Self::publish_submitted_prefix(&mut self.terminal, &content)
+                    } else {
+                        Ok(())
+                    };
+                    prefix_result.and_then(|()| {
+                        let current_viewport_top = self.terminal.viewport_top();
+                        self.terminal.draw(|f| {
+                            drawn_content = Some(Self::ui(
+                                f,
+                                content,
+                                needs_full_redraw,
+                                show_terminal_cursor,
+                                current_viewport_top,
+                            ));
+                        })
                     })
                 };
 
@@ -1038,6 +1045,7 @@ impl<'a> App<'a> {
                             };
 
                             shell_integration::write_after_rendering_codes(
+                                self.terminal.backend_mut(),
                                 prev_start,
                                 prev_end,
                                 self.last_contents
@@ -1059,8 +1067,9 @@ impl<'a> App<'a> {
                     }
                 }
 
-                let _ =
-                    crate::flush_stdout!("{}", reset_mode(DecPrivateModeCode::SynchronizedOutput));
+                if let Err(e) = self.terminal.backend_mut().end_synchronized_update() {
+                    log::error!("Failed to flush synchronized terminal update: {}", e);
+                }
                 self.reevaluate_pointer_shape();
             }
 
@@ -2536,15 +2545,26 @@ impl<'a> App<'a> {
             if self.buffer.buffer().is_empty()
                 || self.dismissed_inline_suggestion_buffer.is_some()
                 || self.buffer.cursor_byte_pos() != self.buffer.buffer().len()
+                || self.buffer.selection_range().is_some()
             {
                 return None;
             }
 
+            let same_cwd = |e: &HistoryEntry| self.cwd.is_some() && e.cwd() == self.cwd.as_deref();
+            let prefer: Option<&dyn Fn(&HistoryEntry) -> bool> =
+                match crate::settings().inline_history_prefer {
+                    settings::InlineHistoryPrefer::Global => None,
+                    settings::InlineHistoryPrefer::Cwd => Some(&same_cwd),
+                };
             if crate::settings().show_inline_history
                 && let Some((entry, suffix)) = self
                     .long_lived
                     .history_manager
-                    .get_command_suggestion_suffix(self.buffer.buffer())
+                    .get_command_suggestion_suffix(
+                        self.buffer.buffer(),
+                        prefer,
+                        crate::settings().inline_history_prefer_window,
+                    )
             {
                 return Some((Some(entry), suffix));
             }
@@ -2692,8 +2712,9 @@ impl<'a> App<'a> {
                     let new_wuc = &new_completion_context.word_under_cursor;
                     None
                     .or_else(|| {
-                        mouse_state(|m| m.is_left_button_dragging())
-                            // If we're dragging the mouse, we dont want to have tab completions
+                        (mouse_state(|m| m.is_left_button_dragging())
+                            || app.buffer.selection_range().is_some())
+                            // If we're dragging the mouse or have an active selection, we don't want tab completions
                             .then_some(CompletionAction::Discard)
                     })
                     // pressing up and down when navigating history. so dont let suggestions get in the way
