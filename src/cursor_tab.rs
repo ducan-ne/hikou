@@ -653,47 +653,58 @@ impl CursorTab {
         let Some(pending) = self.pending.as_mut() else {
             return false;
         };
-        let status = match pending.child.try_wait() {
-            Ok(Some(status)) => status,
-            Ok(None) => return false,
+        let exited = match pending.child.try_wait() {
+            Ok(Some(status)) => Some(status),
+            Ok(None) => None,
             Err(e) => {
                 log::warn!("Cursor Tab: try_wait failed: {}", e);
                 self.pending = None;
                 return false;
             }
         };
-        let Some(pending) = self.pending.take() else {
-            return false;
-        };
-        if !status.success() {
-            log::warn!("Cursor Tab: curl exited with {}", status);
-            return false;
-        }
-        let raw = match std::fs::read(&pending.files.response) {
-            Ok(raw) => raw,
-            Err(e) => {
-                log::warn!("Cursor Tab: cannot read response: {}", e);
-                return false;
-            }
-        };
+        // Parse whatever curl has written so far. StreamCpp flushes the edit
+        // frames early but holds the stream open, so waiting for curl to exit
+        // used to discard predictions whenever --max-time cut the stream
+        // first (curl exit 28). Complete frames parse fine off the partial
+        // file; a truncated trailing frame is simply ignored.
+        let raw = std::fs::read(&pending.files.response).unwrap_or_default();
         let edits = match decode_envelopes(&raw) {
             Ok(msgs) => group_primary_edits(&msgs),
             Err(e) => {
-                log::warn!("Cursor Tab: {}", e);
+                if exited.is_some() {
+                    log::warn!("Cursor Tab: {}", e);
+                    self.pending = None;
+                }
                 return false;
             }
         };
         let elapsed = pending.started.elapsed();
         let Some(line) = predicted_buffer(&pending.request, &edits) else {
-            log::debug!(
-                "Cursor Tab: no prediction for {:?} in {:?} ({:?})",
-                pending.buffer,
-                edits,
-                elapsed
-            );
+            // No usable prediction in the frames so far. If curl is still
+            // streaming, more frames may arrive; once it has exited, this is
+            // final. Dropping the pending request kills the child.
+            if let Some(status) = exited {
+                if !status.success() {
+                    log::warn!("Cursor Tab: curl exited with {}", status);
+                } else {
+                    log::debug!(
+                        "Cursor Tab: no prediction for {:?} in {:?} ({:?})",
+                        pending.buffer,
+                        edits,
+                        elapsed
+                    );
+                }
+                self.pending = None;
+            }
             return false;
         };
-        if pending.reverted.as_deref() == Some(line.as_str()) {
+        // A complete prediction arrived. Drop the pending request: if curl is
+        // still holding the stream open, killing it is exactly what we want.
+        let pending = self.pending.take().expect("pending checked above");
+        let base = pending.buffer.clone();
+        let reverted = pending.reverted.clone();
+        drop(pending);
+        if reverted.as_deref() == Some(line.as_str()) {
             log::debug!("Cursor Tab: {:?} undoes the last edit", line);
             return false;
         }
@@ -703,14 +714,11 @@ impl CursorTab {
         }
         log::info!(
             "Cursor Tab prediction for {:?}: {:?} ({:?})",
-            pending.buffer,
+            base,
             line,
             elapsed
         );
-        self.prediction = Some(Prediction {
-            base: pending.buffer,
-            line,
-        });
+        self.prediction = Some(Prediction { base, line });
         true
     }
 }
