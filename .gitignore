@@ -2,6 +2,7 @@ target/
 result/
 *.so
 *.gif
+!examples/*.gif
 *.svg
 docker_build/
 **/.antigravitycli/
