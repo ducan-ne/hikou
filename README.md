@@ -45,7 +45,9 @@ Set `HIKOU_MIGRATE_FLYLINE=0` before running the installer to opt out of Flyline
 
 ### Predictive input
 
-AI ghost text and next-edit predictions appear directly in the command line. Accept with `Tab`, `Right`, or `End` when the cursor is at the end of the buffer.
+![AI next-edit prediction: hikou spots the typo in `fetaure-x` and offers to fix it in place](examples/demo_prediction.gif)
+
+AI ghost text and next-edit predictions appear directly in the command line — including edits in the middle of the command, not just completions at the end. Above, hikou knows the branch is called `feature-x` from your history and offers to fix the typo with `Tab`. Accept with `Tab`, `Right`, or `End` when the cursor is at the end of the buffer.
 
 Hikou currently uses a locally authenticated AI backend for predictions. Disable them with:
 
@@ -55,11 +57,21 @@ hikou suggestions --ai-suggest false
 
 ### Smart completion
 
+![Intellisense-style completion: flags, files, and metadata as you type](examples/demo_completion.gif)
+
 Automatic tab-completion suggestions, inline completion ghost text, Nerd Font icons, Git reference metadata, and synthesized completions for commands that do not ship useful Bash completions.
 
 ### Command history
 
+![Fuzzy history search: type `crgo`, find every cargo command](examples/demo_history.gif)
+
 Inline history suggestions as you type, plus fuzzy full-screen history search when you want to explore older commands.
+
+### AI agent integration
+
+![Ask in plain English, get the command: `list files older than three days`](examples/demo_agent.gif)
+
+Write what you want in plain English and hikou asks your AI agent (`claude`, or any command you configure) for matching commands, with explanations. Pick one with the arrow keys and it lands in your command line, ready to edit or run.
 
 ### Rich prompts
 
