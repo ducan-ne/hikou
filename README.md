@@ -35,11 +35,7 @@ The installer:
 - downloads the correct `libhikou` build for your OS, architecture, and libc
 - verifies the release checksum
 - installs user-locally; no `sudo` required
-- detects an existing Flyline setup and migrates supported configuration forward
-- backs up `~/.bashrc` before modifying it
-- adds a small managed loader block when needed
-
-Set `HIKOU_MIGRATE_FLYLINE=0` before running the installer to opt out of Flyline migration.
+- adds a small managed loader block to `~/.bashrc` — remove it to uninstall
 
 ## Features
 
@@ -103,12 +99,6 @@ hikou mouse --mode disabled
 ```
 
 See [examples](examples/) and [docs/configuration.md](docs/configuration.md) for the full configuration reference.
-
-## Migrating from Flyline
-
-The installer scans `~/.bashrc` for Flyline-related configuration, translates Flyline references to Hikou, and copies `~/.local/share/flyline` to `~/.local/share/hikou` when possible. It does not execute arbitrary shell configuration while scanning.
-
-Migration is additive and non-destructive: the original Flyline data directory is left in place, and the hikou block in `~/.bashrc` is clearly delimited — remove it to uninstall.
 
 ## Requirements
 

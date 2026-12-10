@@ -33,18 +33,10 @@ BASHRC="${HOME}/.bashrc"
 
 if [ -n "${HIKOU_INSTALL_DIR:-}" ]; then
     INSTALL_DIR="$(expand_path "$HIKOU_INSTALL_DIR")"
-elif [ -n "${HIKOU_LOAD_DIR:-${FLYLINE_LOAD_DIR:-}}" ]; then
-    INSTALL_DIR="$(expand_path "${HIKOU_LOAD_DIR:-${FLYLINE_LOAD_DIR:-}}")"
+elif [ -n "${HIKOU_LOAD_DIR:-}" ]; then
+    INSTALL_DIR="$(expand_path "$HIKOU_LOAD_DIR")"
 else
-    existing_flyline_lib=""
-    if [ -f "$BASHRC" ]; then
-        existing_flyline_lib="$(sed -nE "s/.*-f[[:space:]]+['\"]?([^'\"[:space:]]*libflyline\.(so|dylib))['\"]?.*/\1/p" "$BASHRC" | head -1)"
-    fi
-    if [ -n "$existing_flyline_lib" ]; then
-        INSTALL_DIR="$(dirname "$(expand_path "$existing_flyline_lib")")"
-    else
-        INSTALL_DIR="${HOME}/.local/lib"
-    fi
+    INSTALL_DIR="${HOME}/.local/lib"
 fi
 
 # ---------------------------------------------------------------------------
@@ -75,7 +67,7 @@ cleanup_hikou_install() {
         else
             trap - EXIT 2>/dev/null || true
         fi
-        unset -f expand_path say warn err err_no_exit need_cmd download get_latest_version detect_os detect_arch detect_libc detect_bash_version_parts is_bash_version_4_4_or_later is_system_bash_pre_4_4 find_homebrew_bash verify_bash_environment verify_sha256 migrate_flyline_bashrc bashrc_has_hikou_loader bashrc_has_hikou_block shell_quote upsert_hikou_block cleanup_hikou_install is_sourced is_interactive main 2>/dev/null || true
+        unset -f expand_path say warn err err_no_exit need_cmd download get_latest_version detect_os detect_arch detect_libc detect_bash_version_parts is_bash_version_4_4_or_later is_system_bash_pre_4_4 find_homebrew_bash verify_bash_environment verify_sha256 bashrc_has_hikou_loader bashrc_has_hikou_block shell_quote upsert_hikou_block cleanup_hikou_install is_sourced is_interactive main 2>/dev/null || true
         unset REPO INSTALL_DIR BASHRC OS ARCH TARGET LIB_NAME VERSION LIB_PATH ENABLE_CMD TMP_DIR _HIKOU_IS_SOURCED _HIKOU_SAVED_OPTS _HIKOU_SAVED_TRAP 2>/dev/null || true
     fi
 }
@@ -250,37 +242,6 @@ verify_sha256() {
         shasum -a 256 -c "$sha256_file"
     else
         err "No checksum tool found (sha256sum or shasum). Cannot verify download."
-    fi
-}
-
-migrate_flyline_bashrc() {
-    [ "${HIKOU_MIGRATE_FLYLINE:-1}" != "0" ] || return 0
-    [ -f "$BASHRC" ] || return 0
-
-    if ! grep -Eq '(^|[[:space:];|&])flyline([[:space:];|&]|$)|libflyline|FLYLINE_' "$BASHRC"; then
-        return 0
-    fi
-
-    say "Detected Flyline configuration in ${BASHRC}; migrating it to Hikou..."
-
-    migrated_bashrc="${TMP_DIR}/bashrc.migrated"
-    sed \
-        -e 's/FLYLINE/HIKOU/g' \
-        -e 's/Flyline/Hikou/g' \
-        -e 's/flyline/hikou/g' \
-        "$BASHRC" > "$migrated_bashrc"
-    cat "$migrated_bashrc" > "$BASHRC"
-    say "Migrated Flyline references in ${BASHRC}."
-
-    old_data_dir="${HOME}/.local/share/flyline"
-    new_data_dir="${HOME}/.local/share/hikou"
-    if [ -d "$old_data_dir" ] && [ ! -e "$new_data_dir" ]; then
-        mkdir -p "$(dirname "$new_data_dir")"
-        cp -R "$old_data_dir" "$new_data_dir" \
-            && say "Copied Flyline data to ${new_data_dir}." \
-            || warn "Failed to copy Flyline data to ${new_data_dir}."
-    elif [ -d "$old_data_dir" ] && [ -e "$new_data_dir" ]; then
-        warn "Both ${old_data_dir} and ${new_data_dir} exist; leaving data unchanged."
     fi
 }
 
@@ -511,8 +472,6 @@ main() {
         fi
     fi
 
-    migrate_flyline_bashrc
-
     if bashrc_has_hikou_block; then
         upsert_hikou_block
         say "Updated the managed hikou block in ${BASHRC}"
@@ -543,23 +502,11 @@ main() {
     fi
 
     say ""
-    if [ -n "${HIKOU_VERSION:-${FLYLINE_VERSION:-}}" ]; then
-        if [ -n "${FLYLINE_VERSION:-}" ] && [ -z "${HIKOU_VERSION:-}" ]; then
-            say "Migrating from Flyline ${FLYLINE_VERSION} to Hikou ${VERSION}."
-            if is_sourced && is_interactive; then
-                say "Activating hikou in your current shell session..."
-                enable -d flyline 2>/dev/null || true
-                enable hikou 2>/dev/null || enable -f "${LIB_PATH}" hikou
-                say "Hikou is now active!"
-            else
-                say "To activate the migration, open a new shell."
-            fi
-        else
-            say "Upgrade from ${HIKOU_VERSION} -> ${VERSION}, run \`hikou changelog\` to see what's changed."
-            say "To activate the upgrade, open a new shell."
-        fi
-        if [ -n "${HIKOU_LOAD_DIR:-${FLYLINE_LOAD_DIR:-}}" ]; then
-            resolved_load_dir="$(expand_path "${HIKOU_LOAD_DIR:-${FLYLINE_LOAD_DIR:-}}")"
+    if [ -n "${HIKOU_VERSION:-}" ]; then
+        say "Upgrade from ${HIKOU_VERSION} -> ${VERSION}, run \`hikou changelog\` to see what's changed."
+        say "To activate the upgrade, open a new shell."
+        if [ -n "${HIKOU_LOAD_DIR:-}" ]; then
+            resolved_load_dir="$(expand_path "$HIKOU_LOAD_DIR")"
             if [ "$resolved_load_dir" != "$INSTALL_DIR" ]; then
                 warn "The upgrade installation directory ($INSTALL_DIR) is different from the currently running load directory ($resolved_load_dir)."
                 warn "Please make sure to update your ~/.bashrc or other startup scripts to point to the new libhikou."
