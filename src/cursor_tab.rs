@@ -48,13 +48,32 @@ const STREAM_CPP_URL: &str = "https://api2.cursor.sh/aiserver.v1.AiService/Strea
 const CLIENT_VERSION: &str = "3.0.16";
 /// The name of the file the model edits.
 const FILE_PATH: &str = "commands.sh";
-/// Time without changes before a request starts, after typing, deleting,
-/// and bulk changes (pastes, undo, accepted suggestions).
-const DEBOUNCE_TYPING: Duration = Duration::from_millis(150);
+/// Time without changes before a request starts, after deleting, and bulk
+/// changes (pastes, undo, accepted suggestions).
 const DEBOUNCE_DELETING: Duration = Duration::from_millis(350);
 const DEBOUNCE_BULK: Duration = Duration::from_millis(700);
-/// Debounce after typing one of `TRIGGER_CHARS`.
-const DEBOUNCE_TRIGGER: Duration = Duration::from_millis(45);
+/// The typing debounce adapts to the measured typing rhythm (the average
+/// gap between keystrokes): a request fires once typing has paused for
+/// this multiple of the rhythm, so continuous typing never fires and slow,
+/// deliberate typing still fires promptly. `TRIGGER_CHARS` are natural
+/// completion points and fire with a smaller multiplier.
+const TYPING_IKI_MULT: f64 = 2.0;
+const TRIGGER_IKI_MULT: f64 = 1.3;
+/// Clamps of the adaptive debounce in milliseconds.
+const MIN_TYPING_DEBOUNCE_MS: f64 = 120.0;
+const MAX_TYPING_DEBOUNCE_MS: f64 = 450.0;
+const MIN_TRIGGER_DEBOUNCE_MS: f64 = 80.0;
+const MAX_TRIGGER_DEBOUNCE_MS: f64 = 300.0;
+/// Assumed keystroke gap before enough typing was measured, in milliseconds.
+const DEFAULT_IKI_MS: f64 = 150.0;
+/// Keystroke gaps outside this range are pauses or paste artifacts, not
+/// typing rhythm.
+const MIN_IKI_SAMPLE_MS: f64 = 30.0;
+const MAX_IKI_SAMPLE_MS: f64 = 1000.0;
+/// Weight of the newest gap in the rhythm average.
+const IKI_SMOOTHING: f64 = 0.3;
+/// The measured rhythm is forgotten after this much idle time.
+const IKI_RESET: Duration = Duration::from_secs(10);
 /// Characters after which the next part of a command usually starts.
 const TRIGGER_CHARS: &[char] = &[' ', '|', '=', '/', '-', '$', '&', ';', '('];
 /// A change that inserts or deletes more characters than this is a bulk
@@ -202,6 +221,8 @@ pub(crate) struct EditHistory {
     last_change_end: usize,
     last_kind: EditKind,
     last_change_at: Option<Instant>,
+    /// The average gap between keystrokes, in milliseconds.
+    iki_ewma_ms: Option<f64>,
 }
 
 impl EditHistory {
@@ -214,7 +235,12 @@ impl EditHistory {
         }
         let (start, end) = changed_region(&last, buffer);
         self.last_kind = EditKind::of(&last, buffer);
-        self.last_change_at = Some(Instant::now());
+        let now = Instant::now();
+        if let Some(prev_at) = self.last_change_at {
+            let gap_ms = now.duration_since(prev_at).as_secs_f64() * 1000.0;
+            self.iki_ewma_ms = update_iki(self.iki_ewma_ms, gap_ms);
+        }
+        self.last_change_at = Some(now);
         let time_ms = now_ms();
         let continues = self.records.last().is_some_and(|prev| prev.after == last)
             && start + 1 >= self.last_change_end
@@ -249,6 +275,28 @@ impl EditHistory {
     /// Time since the last change, or `None` before the first one.
     pub fn idle_for(&self) -> Option<Duration> {
         self.last_change_at.map(|at| at.elapsed())
+    }
+
+    /// The measured typing rhythm (the average keystroke gap), or the
+    /// default before enough typing was measured, in milliseconds.
+    pub fn iki_ms(&self) -> f64 {
+        self.iki_ewma_ms.unwrap_or(DEFAULT_IKI_MS)
+    }
+}
+
+/// The rhythm average after a keystroke gap: gaps in the sample range feed
+/// the average, very long gaps forget it, and pauses or paste artifacts in
+/// between keep it.
+fn update_iki(ewma: Option<f64>, gap_ms: f64) -> Option<f64> {
+    if gap_ms >= IKI_RESET.as_secs_f64() * 1000.0 {
+        None
+    } else if (MIN_IKI_SAMPLE_MS..=MAX_IKI_SAMPLE_MS).contains(&gap_ms) {
+        Some(match ewma {
+            Some(e) => IKI_SMOOTHING * gap_ms + (1.0 - IKI_SMOOTHING) * e,
+            None => gap_ms,
+        })
+    } else {
+        ewma
     }
 }
 
@@ -468,13 +516,27 @@ impl Feedback {
 }
 
 /// The time to wait without changes before asking for `before_cursor` (the
-/// command line up to the cursor) after an edit of kind `kind`.
-fn debounce(kind: EditKind, before_cursor: &str, acceptance: f64) -> Duration {
-    if kind == EditKind::Typing && before_cursor.ends_with(TRIGGER_CHARS) {
-        return DEBOUNCE_TRIGGER;
-    }
+/// command line up to the cursor) after an edit of kind `kind`. Typing
+/// scales with the measured typing rhythm `iki_ms`; deleting and bulk
+/// changes have fixed longer waits.
+fn debounce(kind: EditKind, before_cursor: &str, acceptance: f64, iki_ms: f64) -> Duration {
     let base = match kind {
-        EditKind::Typing => DEBOUNCE_TYPING,
+        EditKind::Typing => {
+            let (mult, min, max) = if before_cursor.ends_with(TRIGGER_CHARS) {
+                (
+                    TRIGGER_IKI_MULT,
+                    MIN_TRIGGER_DEBOUNCE_MS,
+                    MAX_TRIGGER_DEBOUNCE_MS,
+                )
+            } else {
+                (
+                    TYPING_IKI_MULT,
+                    MIN_TYPING_DEBOUNCE_MS,
+                    MAX_TYPING_DEBOUNCE_MS,
+                )
+            };
+            Duration::from_millis((iki_ms * mult).round().clamp(min, max) as u64)
+        }
         EditKind::Deleting => DEBOUNCE_DELETING,
         EditKind::Bulk => DEBOUNCE_BULK,
     };
@@ -576,7 +638,12 @@ impl CursorTab {
             Intent::Typing
         };
         let before_cursor = &buffer[..floor_char_boundary(buffer, cursor)];
-        let delay = debounce(edits.last_kind(), before_cursor, feedback.acceptance);
+        let delay = debounce(
+            edits.last_kind(),
+            before_cursor,
+            feedback.acceptance,
+            edits.iki_ms(),
+        );
         self.schedule_after(buffer, cursor, delay, intent);
     }
 
@@ -1620,14 +1687,48 @@ mod tests {
     }
 
     #[test]
-    fn debounce_depends_on_the_last_edit_and_acceptance() {
-        assert_eq!(debounce(EditKind::Typing, "git st", 0.5), DEBOUNCE_TYPING);
-        assert_eq!(debounce(EditKind::Typing, "git ", 0.5), DEBOUNCE_TRIGGER);
-        assert_eq!(debounce(EditKind::Typing, "ls -", 0.5), DEBOUNCE_TRIGGER);
+    fn debounce_depends_on_the_last_edit_rhythm_and_acceptance() {
+        let iki = DEFAULT_IKI_MS;
+        let typing = debounce(EditKind::Typing, "git st", 0.5, iki);
+        let trigger = debounce(EditKind::Typing, "git ", 0.5, iki);
+        assert_eq!(
+            typing,
+            Duration::from_millis((iki * TYPING_IKI_MULT) as u64)
+        );
+        assert_eq!(
+            trigger,
+            Duration::from_millis((iki * TRIGGER_IKI_MULT) as u64)
+        );
+        assert!(trigger < typing);
+        assert_eq!(debounce(EditKind::Typing, "ls -", 0.5, iki), trigger);
+        // A fast rhythm fires sooner, a slow one later, both clamped.
+        assert_eq!(
+            debounce(EditKind::Typing, "git st", 0.5, 60.0),
+            Duration::from_millis(120)
+        );
+        assert_eq!(
+            debounce(EditKind::Typing, "git st", 0.5, 300.0),
+            Duration::from_millis(450)
+        );
         // A deletion that leaves a space is not a trigger.
-        assert_eq!(debounce(EditKind::Deleting, "git ", 0.5), DEBOUNCE_DELETING);
-        assert_eq!(debounce(EditKind::Bulk, "git ", 0.5), DEBOUNCE_BULK);
-        assert!(debounce(EditKind::Typing, "git st", 0.1) > DEBOUNCE_TYPING);
+        assert_eq!(
+            debounce(EditKind::Deleting, "git ", 0.5, iki),
+            DEBOUNCE_DELETING
+        );
+        assert_eq!(debounce(EditKind::Bulk, "git ", 0.5, iki), DEBOUNCE_BULK);
+        assert!(debounce(EditKind::Typing, "git st", 0.1, iki) > typing);
+    }
+
+    #[test]
+    fn iki_average_learns_valid_gaps_and_forgets_after_idle() {
+        assert_eq!(update_iki(None, 100.0), Some(100.0));
+        let ewma = update_iki(Some(100.0), 200.0).unwrap();
+        assert!((ewma - 130.0).abs() < 0.01);
+        // Gaps too short (paste artifacts) or long (pauses) keep the average.
+        assert_eq!(update_iki(Some(100.0), 5.0), Some(100.0));
+        assert_eq!(update_iki(Some(100.0), 2_000.0), Some(100.0));
+        // Very long idle forgets it.
+        assert_eq!(update_iki(Some(100.0), 11_000.0), None);
     }
 
     fn tab_with(base: &str, line: &str) -> CursorTab {
