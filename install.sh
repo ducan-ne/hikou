@@ -75,8 +75,8 @@ cleanup_hikou_install() {
         else
             trap - EXIT 2>/dev/null || true
         fi
-        unset -f expand_path say warn err err_no_exit need_cmd download get_latest_version detect_os detect_arch detect_libc detect_bash_version_parts is_bash_version_4_4_or_later is_system_bash_pre_4_4 find_homebrew_bash verify_bash_environment verify_sha256 backup_bashrc migrate_flyline_bashrc bashrc_has_hikou_loader bashrc_has_hikou_block shell_quote upsert_hikou_block cleanup_hikou_install is_sourced is_interactive main 2>/dev/null || true
-        unset REPO INSTALL_DIR BASHRC BASHRC_BACKUP OS ARCH TARGET LIB_NAME VERSION LIB_PATH ENABLE_CMD TMP_DIR _HIKOU_IS_SOURCED _HIKOU_SAVED_OPTS _HIKOU_SAVED_TRAP 2>/dev/null || true
+        unset -f expand_path say warn err err_no_exit need_cmd download get_latest_version detect_os detect_arch detect_libc detect_bash_version_parts is_bash_version_4_4_or_later is_system_bash_pre_4_4 find_homebrew_bash verify_bash_environment verify_sha256 migrate_flyline_bashrc bashrc_has_hikou_loader bashrc_has_hikou_block shell_quote upsert_hikou_block cleanup_hikou_install is_sourced is_interactive main 2>/dev/null || true
+        unset REPO INSTALL_DIR BASHRC OS ARCH TARGET LIB_NAME VERSION LIB_PATH ENABLE_CMD TMP_DIR _HIKOU_IS_SOURCED _HIKOU_SAVED_OPTS _HIKOU_SAVED_TRAP 2>/dev/null || true
     fi
 }
 
@@ -253,15 +253,6 @@ verify_sha256() {
     fi
 }
 
-backup_bashrc() {
-    [ -f "$BASHRC" ] || return 0
-    if [ -z "${BASHRC_BACKUP:-}" ]; then
-        BASHRC_BACKUP="${BASHRC}.hikou-backup-$(date +%Y%m%d-%H%M%S)"
-        cp "$BASHRC" "$BASHRC_BACKUP" || err "Failed to back up ${BASHRC}."
-        say "Backed up ${BASHRC} to ${BASHRC_BACKUP}"
-    fi
-}
-
 migrate_flyline_bashrc() {
     [ "${HIKOU_MIGRATE_FLYLINE:-1}" != "0" ] || return 0
     [ -f "$BASHRC" ] || return 0
@@ -271,7 +262,6 @@ migrate_flyline_bashrc() {
     fi
 
     say "Detected Flyline configuration in ${BASHRC}; migrating it to Hikou..."
-    backup_bashrc
 
     migrated_bashrc="${TMP_DIR}/bashrc.migrated"
     sed \
@@ -309,7 +299,6 @@ shell_quote() {
 
 upsert_hikou_block() {
     touch "$BASHRC" || err "Failed to create or update ${BASHRC}."
-    backup_bashrc
 
     block_file="${TMP_DIR}/hikou-block"
     quoted_lib_path="$(shell_quote "$LIB_PATH")"

@@ -108,13 +108,7 @@ See [examples](examples/) and [docs/configuration.md](docs/configuration.md) for
 
 The installer scans `~/.bashrc` for Flyline-related configuration, translates Flyline references to Hikou, and copies `~/.local/share/flyline` to `~/.local/share/hikou` when possible. It does not execute arbitrary shell configuration while scanning.
 
-Before making changes, the installer writes a backup named like:
-
-```text
-~/.bashrc.hikou-backup-20261209-201500
-```
-
-Migration is additive and non-destructive: the original Flyline data directory is left in place.
+Migration is additive and non-destructive: the original Flyline data directory is left in place, and the hikou block in `~/.bashrc` is clearly delimited — remove it to uninstall.
 
 ## Requirements
 
