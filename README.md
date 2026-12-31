@@ -37,68 +37,142 @@ The installer:
 - installs user-locally; no `sudo` required
 - adds a small managed loader block to `~/.bashrc` — remove it to uninstall
 
-## Features
+## Set up with your AI agent
 
-### Predictive input
+Paste this into Claude Code, Codex, Cursor or any agent that can run commands:
 
-![AI next-edit prediction: hikou spots the typo in `fetaure-x` and offers to fix it in place](examples/demo_prediction.gif)
-
-AI ghost text and next-edit predictions appear directly in the command line — including edits in the middle of the command, not just completions at the end. Above, hikou knows the branch is called `feature-x` from your history and offers to fix the typo with `Tab`. Accept with `Tab`, `Right`, or `End` when the cursor is at the end of the buffer.
-
-Hikou currently uses a locally authenticated AI backend for predictions. Disable them with:
-
-```bash
-hikou suggestions --ai-suggest false
+```text
+Install hikou from github.com/ducan-ne/hikou by following the Agent setup steps in its README.
 ```
 
-### Smart completion
+### Agent setup
 
-![Intellisense-style completion: flags, files, and metadata as you type](examples/demo_completion.gif)
+1. Check the Bash version with `bash --version`. On macOS the system Bash is too old: run `brew install bash` and use `"$(brew --prefix)/bin/bash"` in the steps below.
+2. Install (no `sudo`; adds a managed block to `~/.bashrc`):
 
-Automatic tab-completion suggestions, inline completion ghost text, Nerd Font icons, Git reference metadata, and synthesized completions for commands that do not ship useful Bash completions.
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/ducan-ne/hikou/master/install.sh | bash
+   ```
 
-### Command history
+3. On macOS, make sure `~/.bash_profile` sources `~/.bashrc`. The installer warns when it does not.
+4. Verify in an interactive shell, because hikou does not load in non-interactive ones:
 
-![Fuzzy history search: type `crgo`, find every cargo command](examples/demo_history.gif)
+   ```bash
+   bash -ic 'hikou --version'
+   ```
 
-Inline history suggestions as you type, plus fuzzy full-screen history search when you want to explore older commands.
+5. Configure by adding `hikou` commands to `~/.bashrc`, below the managed block:
 
-### AI agent integration
+   ```bash
+   hikou suggestions --ai-provider claude   # auto, cursor, antigravity, codex, claude
+   hikou suggestions --ai-suggest false     # turn AI prediction off
+   ```
 
-![Ask in plain English, get the command: `list files older than three days`](examples/demo_agent.gif)
+To uninstall, remove the `# >>> hikou >>>` block from `~/.bashrc`.
 
-Write what you want in plain English and hikou asks your AI agent (`claude`, or any command you configure) for matching commands, with explanations. Pick one with the arrow keys and it lands in your command line, ready to edit or run.
+## Features
 
-### Rich prompts
+One builtin, no plugin manager, no config needed. Everything is on by default unless it says otherwise.
 
-Dynamic left prompts, right prompts, transient prompts, rulers, asynchronous widgets, animations, and clickable prompt elements. Hikou works with normal Bash prompt variables instead of replacing Bash itself.
+### AI next-edit prediction
 
-### Modern editing
+![hikou spots the typo in `fetaure-x` and fixes it in place](examples/demo_prediction.gif)
 
-Syntax highlighting, bracket and quote closing, editor-like text selection, multi-line editing, undo/redo, smart word movement, and configurable keybindings.
+- Edits anywhere in the line, not only at the cursor: typos, renames, wrong flags. Shown as an inline diff, accepted with `Tab`.
+- Appends show as ghost text, accepted with `Right` or `End`.
+- Works with the sign-in you already have. `auto` picks the first it finds: Cursor, Antigravity, Codex (including `OPENAI_API_KEY`), then the `claude` CLI. Requests use your account and its quota or billing.
+- Choose one with `hikou suggestions --ai-provider <name>`, or turn prediction off with `--ai-suggest false`.
 
-### Mouse support
+> [!IMPORTANT]
+> To predict, hikou sends context to the provider: the command line, working directory, file names, shell history, clipboard history and `--help` output. A prediction can show that text on screen, so turn AI off before screen sharing. Text that looks like a secret is never kept in the clipboard history. These are not official integrations of the providers, so check that your provider's terms allow this use.
 
-Click to move the cursor, select text, interact with completion menus, and use clickable prompt widgets. Mouse capture is designed to stay out of normal terminal text selection.
+### Completion as you type
+
+![Flags, files and metadata as you type](examples/demo_completion.gif)
+
+- A popup and ghost text appear while you type, from your existing Bash completions: subcommands, flags, `package.json` scripts, branches.
+- **No completion script? hikou reads `--help`** and suggests subcommands, flags and flag values with their descriptions. It runs only the subcommand you typed, caches the result, and sandboxes the run on macOS (and on Linux with bubblewrap).
+- Fuzzy search in the list and in paths.
+- File icons, `LS_COLORS`, modification times for files, branches, tags and stashes.
+- Glob and `extglob` preview and expansion.
+- Aliases expand before completion, and completion works inside `$( )` and `<( )`.
+
+### History
+
+![Type `crgo`, find every cargo command](examples/demo_history.gif)
+
+- Inline suggestions as you type. Accept all of it, or one word at a time.
+- `Ctrl+R` fuzzy search, full screen. `Up` walks prefix matches.
+- `Alt+R` brings back commands you abandoned with `Ctrl+C`.
+- Optional JSONL backend: sync across open shells, record directory, exit status and duration, and prefer commands run in the current directory.
+
+### Ask your agent
+
+![Ask in plain English, get the command](examples/demo_agent.gif)
+
+- Write plain English, press `Alt+Enter`, pick a command from your agent's answers.
+- `Alt+Enter` on an empty prompt asks it to fix the command that just failed.
+- Works with `claude` or any command you configure.
+
+### Editing like a code editor
+
+- Syntax highlighting, auto-closing quotes and brackets, multi-line editing, undo and redo.
+- Configurable keybindings, key remaps and leader keys.
+
+### Mouse
+
+- Your terminal keeps the mouse, so selecting text works as usual. hikou takes it only while one of its menus is open.
+- For click-to-move-cursor at any time, use `hikou mouse --mode smart`.
+- Click a directory in the prompt to `cd` there. Right-click to copy its path.
+
+### Prompt
+
+- Uses your normal `PS1`, plus zsh-style `RPS1`, transient prompts, rulers and a fill line.
+- Async widgets (for slow things like git status), command duration, clickable elements.
+- Animations and an animated cursor.
 
 ### Bash-native
 
-Hikou is a Bash loadable builtin written in Rust. It runs in the same process as Bash rather than wrapping your shell in another shell or requiring a terminal-specific integration.
+A loadable builtin written in Rust. It runs inside Bash, not as a wrapper shell, and needs no particular terminal. Your history, completions, `fzf` and Atuin keep working.
 
-## Opinionated by default
+### And more
 
-Hikou is designed to be useful before you configure anything. The default experience enables predictive input, smart completion, inline history, animations, and editor-quality interactions.
+| Key | What it does |
+|---|---|
+| `Tab` | Accept the AI edit or ghost text; in a menu, move to the next item |
+| `Shift+Tab` | Previous menu item; with no menu, generate a completion script for the command |
+| `Esc` | Dismiss a suggestion or menu; with nothing open, give the mouse to hikou |
+| `Option+Shift+=` / `Option+Shift+-` | Smart select: expand or shrink (word, quotes, flag and value, pipeline, line) |
+| `Ctrl+A` / `Cmd+A` | Select the whole line (`Home` goes to the start) |
+| `Shift`+arrows | Select text |
+| `Ctrl+Right` / `Alt+Right` | Accept one word, or one word part, of ghost text |
+| `Ctrl+R` / `Alt+R` | Search history, or commands you abandoned |
+| `Alt+Enter` | Ask your agent, or fix the last failed command |
+| `Left` at line start, then `Ctrl+C` | Pick a directory in the prompt and copy its path |
 
-Advanced configuration is still available through the `hikou` builtin:
+On Linux, `Option` is `Alt`. `Cmd` shortcuts need a terminal that passes them through. `hikou key list` shows every binding.
+
+## Coming from zsh?
+
+| You use | In hikou |
+|---|---|
+| zsh-autosuggestions | Built in, plus AI edits |
+| zsh-syntax-highlighting | Built in |
+| Completion menu, fzf-tab | Built in, with fuzzy search |
+| `Ctrl+R` with fzf | Built in; fzf and Atuin can be bound instead |
+| `RPROMPT`, transient prompt | `RPS1`, `PS1_FINAL` |
+
+Bring your history: `hikou history --backend hikou`, then `hikou history import ~/.zsh_history`. Your zsh plugins, functions and `.zshrc` do not carry over, because hikou runs in Bash.
+
+## Configure
 
 ```bash
-hikou settings
+hikou settings      # what differs from the defaults
 hikou key list
-hikou editor --show-inline-history false
-hikou mouse --mode disabled
+hikou run-tutorial
 ```
 
-See [examples](examples/) and [docs/configuration.md](docs/configuration.md) for the full configuration reference.
+Type `hikou ` and browse the suggestions. Put the commands you want to keep in `~/.bashrc`. See [examples](examples/) and [docs/configuration.md](docs/configuration.md).
 
 ## Requirements
 
