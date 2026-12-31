@@ -19,6 +19,7 @@ macro_rules! flush_stdout {
 pub(crate) mod perf;
 mod active_suggestions;
 mod agent_mode;
+mod ai_provider;
 mod app;
 #[cfg(not(test))]
 mod bash_builtin;

@@ -645,6 +645,9 @@ enum Commands {
         /// Uses the locally configured AI backend.
         #[arg(long = "ai-suggest", visible_alias = "cursor-suggest", default_missing_value = "true", num_args = 0..=1)]
         cursor_suggest: Option<bool>,
+        /// Which AI provider to use for inline next-edit predictions (auto, cursor, antigravity, codex, claude).
+        #[arg(long = "ai-provider", value_name = "PROVIDER")]
+        ai_provider: Option<crate::ai_provider::AiProvider>,
         /// Enable or disable Nerd Font icons before completion suggestions. Needs a Nerd Font.
         #[arg(long = "icons", default_missing_value = "true", num_args = 0..=1)]
         icons: Option<bool>,
@@ -1637,6 +1640,7 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                     auto_suggest,
                     auto_suggest_inline,
                     cursor_suggest,
+                    ai_provider,
                     icons,
                     git_ref_mtime,
                     use_flycomp,
@@ -1673,6 +1677,10 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                     if let Some(enabled) = cursor_suggest {
                         log::info!("Cursor Tab inline suggestions set to {}", enabled);
                         settings.cursor_suggest = enabled;
+                    }
+                    if let Some(provider) = ai_provider {
+                        log::info!("AI suggestion provider set to {}", provider);
+                        settings.ai_provider = provider;
                     }
                     if let Some(enabled) = icons {
                         log::info!("Suggestion icons set to {}", enabled);
@@ -2405,6 +2413,25 @@ mod tests {
                 panic!("expected suggestions command");
             };
             assert_eq!(cursor_suggest, Some(false));
+        }
+    }
+
+    #[test]
+    fn test_ai_provider_flag_parses() {
+        use crate::ai_provider::AiProvider;
+        for (raw, expected) in [
+            ("auto", AiProvider::Auto),
+            ("cursor", AiProvider::Cursor),
+            ("antigravity", AiProvider::Antigravity),
+            ("codex", AiProvider::Codex),
+            ("claude", AiProvider::Claude),
+        ] {
+            let args =
+                HikouArgs::try_parse_from(["hikou", "suggestions", "--ai-provider", raw]).unwrap();
+            let Some(Commands::Suggestions { ai_provider, .. }) = args.command else {
+                panic!("expected suggestions command");
+            };
+            assert_eq!(ai_provider, Some(expected));
         }
     }
 

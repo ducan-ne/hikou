@@ -557,6 +557,8 @@ struct Due {
 
 struct PendingRequest {
     buffer: String,
+    provider: crate::ai_provider::ResolvedProvider,
+    provider_state: crate::ai_provider::ProviderState,
     request: FileRequest,
     /// The command line before the last edit; a prediction of it undoes the
     /// edit.
@@ -686,11 +688,21 @@ impl CursorTab {
     }
 
     pub fn start(&mut self, ctx: RequestContext) {
+        let provider = crate::ai_provider::resolve_provider(crate::settings().ai_provider);
+        self.start_with_provider(ctx, provider);
+    }
+
+    pub(crate) fn start_with_provider(
+        &mut self,
+        ctx: RequestContext,
+        provider: crate::ai_provider::ResolvedProvider,
+    ) {
         let intent = self.due.take().map_or(Intent::Typing, |d| d.intent);
         self.asked = Some((ctx.buffer.clone(), ctx.cursor));
         let request = FileRequest::new(&ctx, intent);
         log::trace!(
-            "Cursor Tab request ({}) file:\n{}",
+            "{} request ({}) file:\n{}",
+            provider.name(),
             intent.source(),
             request.contents
         );
@@ -699,10 +711,17 @@ impl CursorTab {
             .last()
             .filter(|e| e.after == ctx.buffer)
             .map(|e| e.before.clone());
-        match spawn_request(&request) {
-            Ok((child, files)) => {
+        let spawned = match provider {
+            crate::ai_provider::ResolvedProvider::Cursor => spawn_request(&request)
+                .map(|(c, f)| (c, f, crate::ai_provider::ProviderState::Cursor)),
+            other => crate::ai_provider::spawn_non_cursor(other, &ctx),
+        };
+        match spawned {
+            Ok((child, files, provider_state)) => {
                 self.pending = Some(PendingRequest {
                     buffer: ctx.buffer,
+                    provider,
+                    provider_state,
                     request,
                     reverted,
                     started: Instant::now(),
@@ -710,7 +729,7 @@ impl CursorTab {
                     files,
                 });
             }
-            Err(e) => log::warn!("Cursor Tab: {}", e),
+            Err(e) => log::warn!("{}: {}", provider.name(), e),
         }
     }
 
@@ -720,45 +739,64 @@ impl CursorTab {
         let Some(pending) = self.pending.as_mut() else {
             return false;
         };
+        let provider_name = pending.provider.name();
         let exited = match pending.child.try_wait() {
             Ok(Some(status)) => Some(status),
             Ok(None) => None,
             Err(e) => {
-                log::warn!("Cursor Tab: try_wait failed: {}", e);
+                log::warn!("{provider_name}: try_wait failed: {e}");
                 self.pending = None;
                 return false;
             }
         };
-        // Parse whatever curl has written so far. StreamCpp flushes the edit
-        // frames early but holds the stream open, so waiting for curl to exit
-        // used to discard predictions whenever --max-time cut the stream
-        // first (curl exit 28). Complete frames parse fine off the partial
-        // file; a truncated trailing frame is simply ignored.
         let raw = std::fs::read(&pending.files.response).unwrap_or_default();
-        let edits = match decode_envelopes(&raw) {
-            Ok(msgs) => group_primary_edits(&msgs),
-            Err(e) => {
-                if exited.is_some() {
-                    log::warn!("Cursor Tab: {}", e);
-                    self.pending = None;
-                }
-                return false;
-            }
-        };
         let elapsed = pending.started.elapsed();
-        let Some(line) = predicted_buffer(&pending.request, &edits) else {
-            // No usable prediction in the frames so far. If curl is still
-            // streaming, more frames may arrive; once it has exited, this is
+        let line = match pending.provider_state {
+            crate::ai_provider::ProviderState::Cursor => {
+                // Parse whatever curl has written so far. StreamCpp flushes the edit
+                // frames early but holds the stream open, so waiting for curl to exit
+                // used to discard predictions whenever --max-time cut the stream
+                // first (curl exit 28). Complete frames parse fine off the partial
+                // file; a truncated trailing frame is simply ignored.
+                let edits = match decode_envelopes(&raw) {
+                    Ok(msgs) => group_primary_edits(&msgs),
+                    Err(e) => {
+                        if exited.is_some() {
+                            log::warn!("{provider_name}: {e}");
+                            self.pending = None;
+                        }
+                        return false;
+                    }
+                };
+                predicted_buffer(&pending.request, &edits)
+            }
+            ref state => match crate::ai_provider::parse_non_cursor(
+                state,
+                &raw,
+                exited.is_some(),
+                &pending.buffer,
+            ) {
+                Ok(pred) => pred,
+                Err(e) => {
+                    if exited.is_some() {
+                        log::warn!("{provider_name}: {e}");
+                        self.pending = None;
+                    }
+                    return false;
+                }
+            },
+        };
+        let Some(line) = line else {
+            // No usable prediction in the frames so far. If the child is still
+            // running, more output may arrive; once it has exited, this is
             // final. Dropping the pending request kills the child.
             if let Some(status) = exited {
                 if !status.success() {
-                    log::warn!("Cursor Tab: curl exited with {}", status);
+                    log::warn!("{provider_name}: exited with {status}");
                 } else {
                     log::debug!(
-                        "Cursor Tab: no prediction for {:?} in {:?} ({:?})",
-                        pending.buffer,
-                        edits,
-                        elapsed
+                        "{provider_name}: no prediction for {:?} ({elapsed:?})",
+                        pending.buffer
                     );
                 }
                 self.pending = None;
@@ -772,18 +810,17 @@ impl CursorTab {
         let reverted = pending.reverted.clone();
         drop(pending);
         if reverted.as_deref() == Some(line.as_str()) {
-            log::debug!("Cursor Tab: {:?} undoes the last edit", line);
+            log::debug!("{provider_name}: {:?} undoes the last edit", line);
             return false;
         }
         if feedback.was_rejected(&line) {
-            log::debug!("Cursor Tab: {:?} was rejected before", line);
+            log::debug!("{provider_name}: {:?} was rejected before", line);
             return false;
         }
         log::info!(
-            "Cursor Tab prediction for {:?}: {:?} ({:?})",
+            "{provider_name} prediction for {:?}: {:?} ({elapsed:?})",
             base,
-            line,
-            elapsed
+            line
         );
         self.prediction = Some(Prediction { base, line });
         true
@@ -860,7 +897,7 @@ impl FileRequest {
     }
 }
 
-fn floor_char_boundary(s: &str, mut i: usize) -> usize {
+pub(crate) fn floor_char_boundary(s: &str, mut i: usize) -> usize {
     i = i.min(s.len());
     while !s.is_char_boundary(i) {
         i -= 1;
@@ -934,7 +971,7 @@ fn predicted_buffer(req: &FileRequest, edits: &[LineEdit]) -> Option<String> {
 /// adds at most `MAX_ADDED_CHARS`. A prediction that throws away most of what
 /// the user typed is a different command, not an edit of it; one that adds a
 /// lot of text is a guess.
-fn is_plausible_edit(current: &str, predicted: &str) -> bool {
+pub(crate) fn is_plausible_edit(current: &str, predicted: &str) -> bool {
     if current.len() > MAX_DIFF_LEN || predicted.len() > MAX_DIFF_LEN {
         return false;
     }
@@ -953,9 +990,9 @@ fn is_plausible_edit(current: &str, predicted: &str) -> bool {
 // ── curl child process ──────────────────────────────────────────────────────
 
 /// Request body and response files of one request, removed on drop.
-struct TempFiles {
-    body: PathBuf,
-    response: PathBuf,
+pub(crate) struct TempFiles {
+    pub body: PathBuf,
+    pub response: PathBuf,
 }
 
 impl Drop for TempFiles {
@@ -965,11 +1002,11 @@ impl Drop for TempFiles {
     }
 }
 
-fn private_temp_path(kind: &str) -> PathBuf {
+pub(crate) fn private_temp_path(kind: &str) -> PathBuf {
     std::env::temp_dir().join(format!("hikou-cursor-{}-{}", uuid::Uuid::now_v7(), kind))
 }
 
-fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     std::fs::OpenOptions::new()
         .write(true)
@@ -979,7 +1016,7 @@ fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         .write_all(bytes)
 }
 
-fn curl_config_quote(s: &str) -> String {
+pub(crate) fn curl_config_quote(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
@@ -1053,6 +1090,31 @@ impl Token {
 
 static TOKEN_CACHE: Mutex<Option<Token>> = Mutex::new(None);
 
+pub(crate) fn has_credentials() -> bool {
+    if let Ok(cache) = TOKEN_CACHE.lock()
+        && cache.as_ref().is_some_and(Token::is_fresh)
+    {
+        return true;
+    }
+    if std::env::var("CURSOR_ACCESS_TOKEN").is_ok_and(|t| !t.trim().is_empty()) {
+        return true;
+    }
+    if let Some(home) = dirs::home_dir() {
+        if home.join(".cursor/auth.json").exists() {
+            return true;
+        }
+        let db_base = if cfg!(target_os = "macos") {
+            home.join("Library/Application Support/Cursor")
+        } else {
+            home.join(".config/Cursor")
+        };
+        if db_base.join("User/globalStorage/state.vscdb").exists() {
+            return true;
+        }
+    }
+    false
+}
+
 fn access_token() -> Result<String, String> {
     let mut cache = TOKEN_CACHE.lock().map_err(|_| "token cache poisoned")?;
     if let Some(t) = cache.as_ref().filter(|t| t.is_fresh()) {
@@ -1118,7 +1180,7 @@ fn read_state_vscdb(home: &Path) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-fn jwt_exp(token: &str) -> Option<u64> {
+pub(crate) fn jwt_exp(token: &str) -> Option<u64> {
     let payload = token.split('.').nth(1)?;
     let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(payload.trim_end_matches('='))
@@ -1129,7 +1191,7 @@ fn jwt_exp(token: &str) -> Option<u64> {
         .as_u64()
 }
 
-fn now_secs() -> u64 {
+pub(crate) fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())

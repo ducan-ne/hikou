@@ -321,10 +321,14 @@ pub struct Settings {
     pub auto_suggest: bool,
     /// Whether to show inline suggestions from auto tab completions.
     pub auto_suggest_inline: bool,
-    /// Whether to ask Cursor Tab for an inline suggestion when history and tab
+    /// Whether to ask the AI backend for an inline suggestion when history and tab
     /// completion give none.
     #[serde(rename = "suggestions.cursor")]
     pub cursor_suggest: bool,
+    /// Which AI provider to use for inline next-edit predictions (`auto`,
+    /// `cursor`, `antigravity`, `codex`, or `claude`).
+    #[serde(rename = "suggestions.ai_provider")]
+    pub ai_provider: crate::ai_provider::AiProvider,
     /// Whether to show Nerd Font icons before completion suggestions.
     #[serde(rename = "suggestions.icons")]
     pub suggestion_icons: bool,
@@ -434,6 +438,7 @@ impl Default for Settings {
             auto_suggest: true,
             auto_suggest_inline: true,
             cursor_suggest: true,
+            ai_provider: crate::ai_provider::AiProvider::Auto,
             suggestion_icons: true,
             git_ref_mtime: true,
             flycomp: flycomp::FlycompSettings::default(),
