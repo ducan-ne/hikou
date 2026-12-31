@@ -417,7 +417,7 @@ Hikou styles your filename tab completion results according to `$LS_COLORS`:
 ![LS_COLORS demo](https://github.com/ducan-ne/hikou/releases/download/assets/demo_ls_colors.gif)
 
 # AI next-edit predictions
-With `hikou suggestions --ai-suggest true`, hikou asks the configured AI backend for the next edit of the command line, when history and tab completion have no inline suggestion. The current backend is Cursor's Tab model (the one Cursor's editor uses, through your local Cursor login). The model can insert, delete or replace text anywhere in the line, not only at the cursor:
+AI predictions are enabled by default. Choose a provider with `hikou suggestions --ai-provider auto` (or `cursor`, `antigravity`, `codex`, `claude`). Disable predictions with `hikou suggestions --ai-suggest false`. The model can insert, delete or replace text anywhere in the line.
 
 - An append at the cursor shows as gray ghost text. Accept it like a history suggestion (`→` or `End`).
 - Any other edit shows as an inline diff: deleted text is struck out in red, new text is green, and a `⇥ Tab` key hint follows the line. Press `Tab` to accept it, or `Esc` to dismiss it. After an accept, the cursor goes after the last change and hikou asks at once for the next edit.
@@ -428,11 +428,25 @@ The model sees:
 - the command line, the cursor position, and the edits you made to it in this prompt (so a rename in one place can predict the same rename in other places);
 - the files in the current directory, the last command and its exit status, and the related and recent history;
 - the cached `--help` of the command you type (see [flycomp](#automatic-completion-synthesis-flycomp));
-- the clipboard history.
-
-**Clipboard history.** macOS keeps only the current clipboard, so hikou reads it in the background at each prompt and before Cursor Tab requests, and keeps the last 10 unique texts (max 2 KB each) in `~/Library/Caches/hikou/clipboard_history.json` (`~/.cache/hikou/` on Linux, through `wl-paste` or `xclip`), with mode `600`. The 5 newest are sent to Cursor. Texts that a password manager marks as concealed (`org.nspasteboard.ConcealedType`), and texts that look like secrets (private keys, JWTs, `sk-`/`ghp_`/`xoxb-`-style keys, `password=`/`token:` assignments, long random tokens), are never stored. Delete the file to clear the history.
+- clipboard history only when you opt in.
 
 The diff uses GitHub's diff colours (GitHub light for the light preset, GitHub dark for the dark preset). They are the `prediction-insert`, `prediction-delete` and `prediction-hint` palette slots, e.g. `hikou set-style prediction-insert="green" prediction-delete="strike red"` (see [Colour palette](#colour-palette)).
+
+## Clipboard privacy
+
+Predictions do not read the system clipboard or use cached clipboard entries by default. Normal copy and paste still work. Pasted commands can be sent as command context.
+
+> [!WARNING]
+> v0.2.0 collects clipboard history whenever predictions are on. Upgrade to v0.2.1 or later, then clear the cache file listed below.
+
+To opt in, run `hikou suggestions --ai-clipboard true`. To opt out while keeping predictions, run `hikou suggestions --ai-clipboard false`. To persist your choice, add the command below the loader in `~/.bashrc` and restart all Bash sessions.
+
+When both predictions and clipboard sharing are enabled, hikou samples the clipboard at prompts and before prediction requests. It caches up to 10 unique texts (2 KiB each) and includes up to three lines from each of the five newest entries in prediction context. Secret filtering can miss sensitive text.
+
+Turning sharing off leaves the cache on disk. To clear it, disable collection in all sessions, then delete the file for your platform. Clear it before opting back in if you do not want old entries shared.
+
+- macOS — `~/Library/Caches/hikou/clipboard_history.json`
+- Linux — `${XDG_CACHE_HOME:-$HOME/.cache}/hikou/clipboard_history.json`
 
 # Command history
 

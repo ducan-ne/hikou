@@ -120,6 +120,9 @@ pub(crate) const CHANGELOG: &str = r#"# Changelog
 ## v1.11.0 (2026-11-16)
 - **Directory-aware inline suggestions**: Inline history suggestions prefer commands previously run in the current directory with the JSONL history backend (`hikou editor --inline-history-prefer`).
 - **Word-part movement actions**: Added `Strict` and `FarSide` word-part movement and selection actions (e.g. `moveRightOneWordPartStrict`, `moveRightOneWordPartFarSide`) to stop at all punctuation boundaries.
+
+## v0.2.1 (2026-12-31)
+- **Clipboard privacy**: AI predictions no longer read, cache or send the clipboard by default. Opt in with `hikou suggestions --ai-clipboard true`.
 "#;
 
 pub(crate) fn pretty_changelog() -> String {

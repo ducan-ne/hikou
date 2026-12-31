@@ -1,33 +1,30 @@
 # hikou
 
-**The predictive input layer for the agentic terminal.**
+**Your shell deserves a better editor.**
 
-Hikou is a fast, AI-native input layer for Bash. It replaces the readline input surface with a modern terminal UI while remaining Bash-compatible: same shell, same history, same completions, same muscle memory.
+Hikou brings code editor features to your Bash prompt. Complete a script name, expand a selection from one word to a whole pipeline, or accept an AI edit halfway through a command.
+
+One Rust builtin, no plugin manager. Keep your terminal and your Bash completions. [Coming from zsh?](#coming-from-zsh)
 
 ![Hikou demo](examples/demo_overview.gif)
 
+> [!WARNING]
+> **AI predictions are on by default.** When a provider is available, hikou can send your command line, edits, working directory, file names, shell history, exit status and cached help text. Suggestions can reveal this information on screen.
+>
+> **Clipboard sharing is off by default** (since v0.2.1). Turn it on with `hikou suggestions --ai-clipboard true`. v0.2.0 shares clipboard history whenever predictions are on, so upgrade by re-running the install command. Text you paste into a command is still part of that command. [Clipboard settings and cache location](docs/configuration.md#clipboard-privacy)
+
 ## Install
+
+On macOS, install a recent Bash with `brew install bash` first. Run the following in Bash.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ducan-ne/hikou/master/install.sh | bash
 ```
 
-To activate Hikou immediately in the current Bash session:
+Open a new Bash session and run `hikou run-tutorial`. To install and activate in the current Bash session in one step, use this instead.
 
 ```bash
 source <(curl -fsSL https://raw.githubusercontent.com/ducan-ne/hikou/master/install.sh)
-```
-
-Then open a new shell or run:
-
-```bash
-hikou run-tutorial
-```
-
-On macOS, install a modern Bash first:
-
-```bash
-brew install bash
 ```
 
 The installer:
@@ -61,20 +58,24 @@ Install hikou from github.com/ducan-ne/hikou by following the Agent setup steps 
    bash -ic 'hikou --version'
    ```
 
-5. Configure by adding `hikou` commands to `~/.bashrc`, below the managed block:
-
-   ```bash
-   hikou suggestions --ai-provider claude   # auto, cursor, antigravity, codex, claude
-   hikou suggestions --ai-suggest false     # turn AI prediction off
-   ```
+5. Explain the [privacy warning](#hikou). Leave clipboard sharing off unless the user asks for it. To turn AI prediction off, add `hikou suggestions --ai-suggest false` below the loader in `~/.bashrc`.
 
 To uninstall, remove the `# >>> hikou >>>` block from `~/.bashrc`.
 
 ## Features
 
-One builtin, no plugin manager, no config needed. Everything is on by default unless it says otherwise.
+### Complete commands as you type
 
-### AI next-edit prediction
+![Flags, files and metadata as you type](examples/demo_completion.gif)
+
+- Type `bun run ` to browse scripts from `package.json` with Bun’s Bash completion loaded, or `cat src/` to explore files and directories.
+- **No completion script?** Hikou reads `--help` and suggests subcommands, flags and flag values with their descriptions. It runs only the subcommand you typed, caches the result, and sandboxes the run on macOS (and on Linux with bubblewrap).
+- Fuzzy search in the list and in paths.
+- File icons, `LS_COLORS`, modification times for files, branches, tags and stashes.
+- Glob and `extglob` preview and expansion.
+- Aliases expand before completion, and completion works inside `$( )` and `<( )`.
+
+### Predict your next edit
 
 ![hikou spots the typo in `fetaure-x` and fixes it in place](examples/demo_prediction.gif)
 
@@ -83,21 +84,16 @@ One builtin, no plugin manager, no config needed. Everything is on by default un
 - Works with the sign-in you already have. `auto` picks the first it finds: Cursor, Antigravity, Codex (including `OPENAI_API_KEY`), then the `claude` CLI. Requests use your account and its quota or billing.
 - Choose one with `hikou suggestions --ai-provider <name>`, or turn prediction off with `--ai-suggest false`.
 
-> [!IMPORTANT]
-> To predict, hikou sends context to the provider: the command line, working directory, file names, shell history, clipboard history and `--help` output. A prediction can show that text on screen, so turn AI off before screen sharing. Text that looks like a secret is never kept in the clipboard history. These are not official integrations of the providers, so check that your provider's terms allow this use.
+These integrations use your account. Check your provider’s terms before enabling them.
 
-### Completion as you type
+### Edit like a code editor
 
-![Flags, files and metadata as you type](examples/demo_completion.gif)
+- Press `Option+Shift+=` to grow a selection from a word to a quoted string, a flag and its value, or a whole pipeline. Shrink it with `Option+Shift+-`.
+- Edit multiple lines with syntax highlighting, paired quotes and brackets, undo and redo.
+- Remap keys or set up leader keys.
+- By default your terminal handles mouse selection outside menus. Press `Esc` with no menu or suggestion open to give hikou the mouse, or use `hikou mouse --mode smart`. Then click to move the cursor, click a prompt directory to enter it, or right-click to copy its path.
 
-- A popup and ghost text appear while you type, from your existing Bash completions: subcommands, flags, `package.json` scripts, branches.
-- **No completion script? hikou reads `--help`** and suggests subcommands, flags and flag values with their descriptions. It runs only the subcommand you typed, caches the result, and sandboxes the run on macOS (and on Linux with bubblewrap).
-- Fuzzy search in the list and in paths.
-- File icons, `LS_COLORS`, modification times for files, branches, tags and stashes.
-- Glob and `extglob` preview and expansion.
-- Aliases expand before completion, and completion works inside `$( )` and `<( )`.
-
-### History
+### Find past commands
 
 ![Type `crgo`, find every cargo command](examples/demo_history.gif)
 
@@ -112,36 +108,21 @@ One builtin, no plugin manager, no config needed. Everything is on by default un
 
 - Write plain English, press `Alt+Enter`, pick a command from your agent's answers.
 - `Alt+Enter` on an empty prompt asks it to fix the command that just failed.
-- Works with `claude` or any command you configure.
+- Agent mode uses a separate command configured with `hikou set-agent-mode`. The `--ai-provider` setting only controls predictions. See [agent examples](examples/agent_mode.sh).
 
-### Editing like a code editor
+### Customize your prompt
 
-- Syntax highlighting, auto-closing quotes and brackets, multi-line editing, undo and redo.
-- Configurable keybindings, key remaps and leader keys.
-
-### Mouse
-
-- Your terminal keeps the mouse, so selecting text works as usual. hikou takes it only while one of its menus is open.
-- For click-to-move-cursor at any time, use `hikou mouse --mode smart`.
-- Click a directory in the prompt to `cd` there. Right-click to copy its path.
-
-### Prompt
-
-- Uses your normal `PS1`, plus zsh-style `RPS1`, transient prompts, rulers and a fill line.
+- Keep your `PS1` or configure zsh-style `RPS1`, transient prompts, rulers and a fill line.
 - Async widgets (for slow things like git status), command duration, clickable elements.
 - Animations and an animated cursor.
 
-### Bash-native
-
-A loadable builtin written in Rust. It runs inside Bash, not as a wrapper shell, and needs no particular terminal. Your history, completions, `fzf` and Atuin keep working.
-
-### And more
+### Keyboard shortcuts
 
 | Key | What it does |
 |---|---|
-| `Tab` | Accept the AI edit or ghost text; in a menu, move to the next item |
-| `Shift+Tab` | Previous menu item; with no menu, generate a completion script for the command |
-| `Esc` | Dismiss a suggestion or menu; with nothing open, give the mouse to hikou |
+| `Tab` | Accept the AI edit or ghost text. In a menu, move to the next item |
+| `Shift+Tab` | Previous menu item. With no menu, generate a completion script for the command |
+| `Esc` | Dismiss a suggestion or menu. With nothing open, give the mouse to hikou |
 | `Option+Shift+=` / `Option+Shift+-` | Smart select: expand or shrink (word, quotes, flag and value, pipeline, line) |
 | `Ctrl+A` / `Cmd+A` | Select the whole line (`Home` goes to the start) |
 | `Shift`+arrows | Select text |

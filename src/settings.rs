@@ -325,6 +325,9 @@ pub struct Settings {
     /// completion give none.
     #[serde(rename = "suggestions.cursor")]
     pub cursor_suggest: bool,
+    /// Allow background clipboard history collection and use in AI predictions.
+    #[serde(rename = "suggestions.ai_clipboard", default)]
+    pub ai_clipboard: bool,
     /// Which AI provider to use for inline next-edit predictions (`auto`,
     /// `cursor`, `antigravity`, `codex`, or `claude`).
     #[serde(rename = "suggestions.ai_provider")]
@@ -438,6 +441,7 @@ impl Default for Settings {
             auto_suggest: true,
             auto_suggest_inline: true,
             cursor_suggest: true,
+            ai_clipboard: false,
             ai_provider: crate::ai_provider::AiProvider::Auto,
             suggestion_icons: true,
             git_ref_mtime: true,

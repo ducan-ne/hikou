@@ -428,7 +428,7 @@ pub(crate) struct App<'a> {
     pub(super) edit_prediction: Option<String>,
     /// Changes of the command line in this prompt, for Cursor Tab.
     edit_history: cursor_tab::EditHistory,
-    clipboard: crate::clipboard_history::ClipboardSampler,
+    clipboard: Option<crate::clipboard_history::ClipboardSampler>,
     /// Word-under-cursor at the time the user dismissed tab completion with Escape.
     /// While the new word-under-cursor equals this value, auto-suggest is suppressed.
     pub(super) dismissed_tab_completion_wuc: Option<String>,
@@ -596,7 +596,9 @@ impl<'a> App<'a> {
             cursor_tab: CursorTab::default(),
             edit_prediction: None,
             edit_history: cursor_tab::EditHistory::default(),
-            clipboard: Default::default(),
+            clipboard: crate::clipboard_history::ClipboardSampler::for_predictions(
+                crate::settings(),
+            ),
             dismissed_tab_completion_wuc: None,
             dismissed_agent_mode_buffer: None,
             content_mode: ContentMode::Normal,
@@ -623,8 +625,8 @@ impl<'a> App<'a> {
             smart_select: None,
         };
 
-        if crate::settings().cursor_suggest {
-            app.clipboard.start();
+        if let Some(clipboard) = &mut app.clipboard {
+            clipboard.start();
         }
         app.on_possible_buffer_change();
         app
@@ -909,7 +911,9 @@ impl<'a> App<'a> {
             if self.poll_cursor_tab() {
                 redraw = true;
             }
-            self.clipboard.poll();
+            if let Some(clipboard) = &mut self.clipboard {
+                clipboard.poll();
+            }
             if self
                 .flash_message
                 .as_ref()
@@ -2389,7 +2393,11 @@ impl<'a> App<'a> {
                 3,
             ));
         }
-        let clips = crate::clipboard_history::entries();
+        let clips = self
+            .clipboard
+            .as_ref()
+            .map(|c| c.entries())
+            .unwrap_or_default();
         if !clips.is_empty() {
             let text = clips
                 .iter()
@@ -2425,7 +2433,9 @@ impl<'a> App<'a> {
             );
             let cwd = shell::backend().cwd();
             let sections = self.cursor_tab_sections(&cwd);
-            self.clipboard.start();
+            if let Some(clipboard) = &mut self.clipboard {
+                clipboard.start();
+            }
             self.cursor_tab.start(cursor_tab::RequestContext {
                 cwd,
                 sections,

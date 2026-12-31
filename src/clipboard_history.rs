@@ -50,6 +50,14 @@ pub(crate) struct ClipboardSampler {
 }
 
 impl ClipboardSampler {
+    pub fn for_predictions(settings: &crate::settings::Settings) -> Option<Self> {
+        (settings.cursor_suggest && settings.ai_clipboard).then(Self::default)
+    }
+
+    pub fn entries(&self) -> Vec<String> {
+        entries()
+    }
+
     /// Starts a read, unless one is running or one started recently.
     pub fn start(&mut self) {
         if self.reader.is_some() || self.last_start.is_some_and(|t| t.elapsed() < MIN_INTERVAL) {
@@ -135,7 +143,7 @@ fn history_path() -> Option<PathBuf> {
 }
 
 /// The recorded texts, newest first.
-pub(crate) fn entries() -> Vec<String> {
+fn entries() -> Vec<String> {
     history_path()
         .and_then(|path| std::fs::read_to_string(path).ok())
         .and_then(|raw| serde_json::from_str(&raw).ok())
@@ -292,6 +300,16 @@ fn entropy_bits_per_char(word: &str) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clipboard_requires_both_prediction_and_consent() {
+        let mut settings = crate::settings::Settings::default();
+        assert!(ClipboardSampler::for_predictions(&settings).is_none());
+        settings.ai_clipboard = true;
+        assert!(ClipboardSampler::for_predictions(&settings).is_some());
+        settings.cursor_suggest = false;
+        assert!(ClipboardSampler::for_predictions(&settings).is_none());
+    }
 
     #[test]
     fn secrets_are_not_kept() {

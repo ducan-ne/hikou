@@ -645,6 +645,9 @@ enum Commands {
         /// Uses the locally configured AI backend.
         #[arg(long = "ai-suggest", visible_alias = "cursor-suggest", default_missing_value = "true", num_args = 0..=1)]
         cursor_suggest: Option<bool>,
+        /// Read and cache clipboard history and share it with the AI provider (default false).
+        #[arg(long = "ai-clipboard")]
+        ai_clipboard: Option<bool>,
         /// Which AI provider to use for inline next-edit predictions (auto, cursor, antigravity, codex, claude).
         #[arg(long = "ai-provider", value_name = "PROVIDER")]
         ai_provider: Option<crate::ai_provider::AiProvider>,
@@ -1640,6 +1643,7 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                     auto_suggest,
                     auto_suggest_inline,
                     cursor_suggest,
+                    ai_clipboard,
                     ai_provider,
                     icons,
                     git_ref_mtime,
@@ -1677,6 +1681,9 @@ pub(crate) fn call(words: *const bash_symbols::WordList) -> c_int {
                     if let Some(enabled) = cursor_suggest {
                         log::info!("Cursor Tab inline suggestions set to {}", enabled);
                         settings.cursor_suggest = enabled;
+                    }
+                    if let Some(enabled) = ai_clipboard {
+                        settings.ai_clipboard = enabled;
                     }
                     if let Some(provider) = ai_provider {
                         log::info!("AI suggestion provider set to {}", provider);
@@ -2403,6 +2410,19 @@ mod tests {
 
         let args_default = HikouArgs::try_parse_from(["hikou", "--enable-easter-eggs"]).unwrap();
         assert_eq!(args_default.enable_easter_eggs, Some(true));
+    }
+
+    #[test]
+    fn ai_clipboard_requires_explicit_value() {
+        let args = ["hikou", "suggestions", "--ai-clipboard"];
+        assert!(HikouArgs::try_parse_from(args).is_err());
+        for value in ["true", "false"] {
+            let parsed = HikouArgs::try_parse_from(args.into_iter().chain([value])).unwrap();
+            let Some(Commands::Suggestions { ai_clipboard, .. }) = parsed.command else {
+                panic!("expected suggestions command");
+            };
+            assert_eq!(ai_clipboard, Some(value == "true"));
+        }
     }
 
     #[test]
